@@ -2,11 +2,12 @@
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
 import {getAuth,signInWithEmailAndPassword,createUserWithEmailAndPassword,updatePassword,reauthenticateWithCredential,EmailAuthProvider,signOut} from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js';
 import {getFirestore,doc,getDoc,getDocs,collection,setDoc,writeBatch} from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
-const firebaseConfig={"apiKey":"AIzaSyBmVe4COOyoxIFuHTBpL2cm8Vy8aLaek","authDomain":"protrack-e9960.firebaseapp.com","projectId":"protrack-e9960","storageBucket":"protrack-e9960.firebasestorage.app","messagingSenderId":"796146110275","appId":"1:796146110275:web:d0b8775340b1b1245629f6","measurementId":"G-RK0L1BP5TN"};
+const firebaseConfig={"apiKey":"AIzaSyBmVe4COOYoXIFuHTBppL2cm8vY78aLaek","authDomain":"protrack-e9960.firebaseapp.com","projectId":"protrack-e9960","storageBucket":"protrack-e9960.firebasestorage.app","messagingSenderId":"796146110275","appId":"1:796146110275:web:d0b8775340b1b1245629f6","measurementId":"G-RK0L1BP5TN"};
 const app=initializeApp(firebaseConfig),auth=getAuth(app),firestore=getFirestore(app);
 const employeeEmail=id=>String(id)+'@users.foldercontroller.example';
 const profileRef=uid=>doc(firestore,'folderController_profiles',uid);
 const sheetRef=name=>doc(firestore,'folderController_sheets',name);
+const unpackSheet=d=>({...d,rows:(d.rows||[]).map(r=>Array.isArray(r)?r:(r&&Array.isArray(r.c)?r.c:[]))});const packSheet=d=>({...d,rows:(d.rows||[]).map(r=>Array.isArray(r)?{c:r}:r)});
 const $=id=>document.getElementById(id),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','\'':'&#39;'}[c])),idx=(s,n)=>s.headers.findIndex(h=>String(h).toUpperCase().replace(/[^A-Z0-9]/g,'')===n.toUpperCase().replace(/[^A-Z0-9]/g,''));
 let db={},me=null,years=1,view='dashboard',page=0,search='',filters={},edit=null;
 async function api(path,b={}){
@@ -31,7 +32,7 @@ async function api(path,b={}){
  }
  
  if(path==='state'){
-  const snaps=await getDocs(collection(firestore,'folderController_sheets')),sheets={};snaps.forEach(x=>sheets[x.id]=x.data());
+  const snaps=await getDocs(collection(firestore,'folderController_sheets')),sheets={};snaps.forEach(x=>sheets[x.id]=unpackSheet(x.data()));
   const setting=await getDoc(doc(firestore,'folderController_settings','global'));
   return {sheets,years:setting.exists()?setting.data().years||1:1};
  }
@@ -63,7 +64,7 @@ async function api(path,b={}){
  if(path==='save-row'||path==='delete-row'){
   const name=b.sheet,i=b.index;
   if(!['FILL SHEET','FAA','ECAA','EASA','GACA'].includes(name)||!Number.isInteger(i))throw Error('Invalid sheet or row');
-  const ref=sheetRef(name),snap=await getDoc(ref);if(!snap.exists())throw Error('Sheet missing');const sh=snap.data();
+  const ref=sheetRef(name),snap=await getDoc(ref);if(!snap.exists())throw Error('Sheet missing');const sh=unpackSheet(snap.data());
   if(i < (path==='save-row'?-1:0)||i>=sh.rows.length&&i!==-1)throw Error('Invalid row index');
   if(path==='delete-row')sh.rows.splice(i,1);
   else{
@@ -74,19 +75,19 @@ async function api(path,b={}){
     const norm=v=>String(v??'').toUpperCase().replace(/[^A-Z0-9]/g,'');
     const key=(a,p)=>{a=norm(a);p=norm(p);return a&&p.length>=5?a+'|'+p.slice(0,5):''};
     const k=key(row[sh.ataCol],row[sh.partCol]);
-    if(k){const batch=writeBatch(firestore);batch.set(ref,sh);
+    if(k){const batch=writeBatch(firestore);batch.set(ref,packSheet(sh));
      for(const targetName of ['FAA','ECAA','EASA','GACA']){
-      const tr=sheetRef(targetName),ts=await getDoc(tr);if(!ts.exists())continue;const t=ts.data();let changed=false;
+      const tr=sheetRef(targetName),ts=await getDoc(tr);if(!ts.exists())continue;const t=unpackSheet(ts.data());let changed=false;
       for(const r of t.rows){if(key(r[t.ataCol],r[t.partCol])!==k)continue;
        for(const field of ['NOTE','STATUS 1','STATUS 2','AIRCRAFT TYPE','OWNER','COMPETENCY DATE FOR ID 19910','COMPETENCY DATE FOR ID 29582']){
         const a=sh.headers.indexOf(field),z=t.headers.indexOf(field);if(a>=0&&z>=0){r[z]=row[a];changed=true}
        }
-      }if(changed)batch.set(tr,t);
+      }if(changed)batch.set(tr,packSheet(t));
      }await batch.commit();return {ok:true};
     }
    }
   }
-  await setDoc(ref,sh);return {ok:true};
+  await setDoc(ref,packSheet(sh));return {ok:true};
  }
  if(path==='settings'){
   if(!admin)throw Error('Admin only');const y=Number(b.years);
