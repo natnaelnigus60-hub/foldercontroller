@@ -88,15 +88,22 @@
             }
 
             .metric,.card {
-                border: 1px solid #2b3a53;
+                border: 1px solid #26354d;
                 background: #111b2d;
-                border-radius: 11px;
-                margin-bottom: 15px
+                border-radius: 12px;
+                margin-bottom: 15px;
+                box-shadow: 0 4px 18px rgba(0,0,0,0.22);
+                transition: border-color .18s ease, box-shadow .18s ease
             }
 
             .metric {
-                padding: 16px;
-                border-left: 3px solid #3b82f6
+                padding: 16px 18px;
+                border-left: 4px solid #3b82f6;
+                font-variant-numeric: tabular-nums
+            }
+            .metric:hover {
+                border-color: #3b82f6;
+                box-shadow: 0 6px 22px rgba(37,99,235,0.16)
             }
 
             .metric b {
@@ -150,7 +157,7 @@
                 height: 100%
             }
 
-            .bar[data-dash-sheet]{cursor:pointer;padding:3px 6px;border-radius:6px;transition:background .15s}.bar[data-dash-sheet]:hover{background:rgba(59,130,246,0.14)}.sortHdr{cursor:pointer;user-select:none}.sortHdr:hover{color:#93c5fd}
+            .bar[data-dash-sheet]{cursor:pointer;padding:5px 8px;border-radius:8px;border:1px solid transparent;transition:background .15s,border-color .15s,transform .12s}.bar[data-dash-sheet]:hover{background:rgba(59,130,246,0.16);border-color:rgba(96,165,250,0.35);transform:translateX(2px)}.bar[data-dash-sheet] .barGo{opacity:0.45;font-size:11px;margin-left:4px;transition:opacity .15s}.bar[data-dash-sheet]:hover .barGo{opacity:1;color:#60a5fa}.sortHdr{cursor:pointer;user-select:none;display:inline-flex;align-items:center;gap:4px}.sortHdr:hover{color:#93c5fd}.sortInd{opacity:0.45;font-size:10px}.sortHdr.active .sortInd{opacity:1;color:#60a5fa}
             .bar b {
                 width: 40px;
                 text-align: right
@@ -173,22 +180,52 @@
                 max-width: 100%
             }
 
+            .field {
+                transition: border-color .15s ease, box-shadow .15s ease
+            }
+            .field:focus {
+                outline: none;
+                border-color: #3b82f6;
+                box-shadow: 0 0 0 3px rgba(59,130,246,0.22)
+            }
             .btn {
-                background: #2563eb;
+                background: linear-gradient(135deg, #2563eb, #1d4ed8);
                 color: white;
                 border: 1px solid #2563eb;
-                border-radius: 7px;
-                padding: 9px 12px
+                border-radius: 8px;
+                padding: 8px 14px;
+                font-weight: 500;
+                transition: transform .12s ease, filter .15s ease, box-shadow .15s ease, background .15s ease
+            }
+            .btn:hover:not(:disabled) {
+                filter: brightness(1.1);
+                transform: translateY(-1px);
+                box-shadow: 0 4px 12px rgba(37,99,235,0.28)
+            }
+            .btn:active:not(:disabled) {
+                transform: translateY(0)
+            }
+            .btn:disabled {
+                opacity: 0.45;
+                cursor: not-allowed
             }
 
             .btn.secondary {
                 background: #16233a;
                 border-color: #334661
             }
+            .btn.secondary:hover:not(:disabled) {
+                background: #1e3150;
+                border-color: #4b6589;
+                box-shadow: 0 3px 10px rgba(0,0,0,0.22)
+            }
 
             .btn.red {
-                background: #7f1d1d;
-                border-color: #991b1b
+                background: linear-gradient(135deg, #991b1b, #7f1d1d);
+                border-color: #b91c1c
+            }
+            .btn.red:hover:not(:disabled) {
+                box-shadow: 0 4px 12px rgba(185,28,28,0.3)
             }
 
             .scroll {
@@ -238,7 +275,8 @@
                 display: none;
                 position: fixed;
                 inset: 0;
-                background: #000b;
+                background: rgba(6, 11, 23, 0.75);
+                backdrop-filter: blur(4px);
                 align-items: center;
                 justify-content: center;
                 padding: 14px;
@@ -256,7 +294,9 @@
                 flex-direction: column;
                 background: #111b2d;
                 border: 1px solid #334661;
-                border-radius: 12px
+                border-radius: 14px;
+                box-shadow: 0 24px 56px rgba(0,0,0,0.55);
+                animation: fcpop .16s ease
             }
 
             .modalbody {
@@ -299,23 +339,124 @@
                 display: none!important
             }
 
+            .loginWrap {
+                min-height: 100vh;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                padding: 20px;
+                background: radial-gradient(circle at 18% 15%, rgba(87, 126, 57, 0.22), transparent 46%),
+                            radial-gradient(circle at 85% 82%, rgba(244, 195, 23, 0.14), transparent 46%),
+                            radial-gradient(circle at 50% 100%, rgba(206, 54, 39, 0.14), transparent 50%),
+                            #080e1c
+            }
+            html[data-theme="light"] .loginWrap {
+                background: radial-gradient(circle at 18% 15%, rgba(87, 126, 57, 0.12), transparent 46%),
+                            radial-gradient(circle at 85% 82%, rgba(244, 195, 23, 0.18), transparent 46%),
+                            radial-gradient(circle at 50% 100%, rgba(206, 54, 39, 0.08), transparent 50%),
+                            #eef3f9
+            }
+
             .login {
-                max-width: 390px;
-                margin: 10vh auto;
+                position: relative;
+                width: 100%;
+                max-width: 430px;
+                margin: 0 auto;
                 background: #111b2d;
-                border: 1px solid #334661;
+                border: 1px solid #2b3f5c;
+                border-radius: 16px;
+                padding: 32px 30px 28px;
+                box-shadow: 0 24px 56px rgba(0, 0, 0, 0.5);
+                overflow: hidden
+            }
+            .login::before {
+                content: '';
+                position: absolute;
+                top: 0;
+                left: 0;
+                right: 0;
+                height: 5px;
+                background: linear-gradient(90deg, #577E39 0%, #577E39 36%, #F4C317 36%, #F4C317 68%, #CE3627 68%, #CE3627 100%)
+            }
+            .loginBrand {
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                text-align: center;
+                margin-bottom: 20px
+            }
+            .etLogoBox {
+                background: #ffffff;
                 border-radius: 12px;
-                padding: 28px
+                padding: 12px 18px;
+                margin-bottom: 14px;
+                box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
+                border: 1px solid #e2e8f0;
+                max-width: 260px;
+                width: 100%
+            }
+            .etLogoBox img {
+                display: block;
+                width: 100%;
+                height: auto
+            }
+            .loginBrand .airlineTag {
+                font-size: 11px;
+                font-weight: 700;
+                letter-spacing: 1.5px;
+                text-transform: uppercase;
+                color: #F4C317;
+                margin-bottom: 4px
+            }
+            html[data-theme="light"] .loginBrand .airlineTag {
+                color: #577E39
+            }
+            .loginBrand h2 {
+                margin: 0;
+                font-size: 22px;
+                letter-spacing: -0.2px
+            }
+            .loginBrand p {
+                margin: 5px 0 0;
+                font-size: 12px
+            }
+            .loginLabel {
+                display: block;
+                font-size: 11px;
+                font-weight: 600;
+                color: #94a3b8;
+                margin-top: 12px;
+                margin-bottom: 5px;
+                letter-spacing: 0.3px
+            }
+            html[data-theme="light"] .loginLabel {
+                color: #475569
             }
 
             .login .field {
                 display: block;
                 width: 100%;
-                margin: 10px 0
+                margin: 0 0 6px;
+                padding: 11px 12px;
+                border-radius: 9px
+            }
+            .login .field:focus {
+                border-color: #577E39;
+                box-shadow: 0 0 0 3px rgba(87, 126, 57, 0.28)
             }
 
             .login .btn {
-                width: 100%
+                width: 100%;
+                margin-top: 16px;
+                padding: 11px 16px;
+                font-size: 14px;
+                font-weight: 600;
+                border-radius: 9px;
+                background: linear-gradient(135deg, #577E39, #416228);
+                border-color: #649043
+            }
+            .login .btn:hover:not(:disabled) {
+                box-shadow: 0 6px 18px rgba(87, 126, 57, 0.42)
             }
 
             @media(max-width: 750px) {
@@ -385,15 +526,23 @@ html[data-theme="light"] .toast{background:#fff;color:#17263d;box-shadow:0 8px 2
 html[data-theme="light"] .confirmbox{background:#fff;color:#17263d;border-color:#d6dfeb}</style>
     </head>
     <body>
-        <div id="login" class="login">
-            <h2>▣ Folder Controller</h2>
-            <p class="muted">Employee ID and password</p>
-            <form id="loginForm">
-                <input class="field" id="employeeId" inputmode="numeric" placeholder="Employee ID" required>
-                <input class="field" id="password" type="password" placeholder="Password" required>
-                <button class="btn">Sign in</button>
-            </form>
-            <p id="loginError" style="color:#fda4af"></p>
+        <div id="login" class="loginWrap">
+            <div class="login">
+                <div class="loginBrand">
+                    <div class="etLogoBox"><img src="data:image/jpeg;base64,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" alt="Ethiopian Airlines"></div>
+                    <div class="airlineTag">Ethiopian Airlines · MRO</div>
+                    <h2>Folder Controller</h2>
+                    <p class="muted">Electric Shop Capabilities Portal</p>
+                </div>
+                <form id="loginForm">
+                    <label class="loginLabel" for="employeeId">Employee ID</label>
+                    <input class="field" id="employeeId" inputmode="numeric" placeholder="Enter your Employee ID" required>
+                    <label class="loginLabel" for="password">Password</label>
+                    <input class="field" id="password" type="password" placeholder="Enter your password" required>
+                    <button class="btn">Sign in</button>
+                </form>
+                <p id="loginError" style="color:#fda4af;margin:12px 0 0;text-align:center;min-height:18px"></p>
+            </div>
         </div>
         <div class="app hidden" id="app">
             <aside>
@@ -915,7 +1064,7 @@ html[data-theme="light"] .confirmbox{background:#fff;color:#17263d;border-color:
                 )
             }
             function m(label, n) {
-                return `<div class="metric"><small>${esc(label)}</small><b>${n}</b></div>`
+                return `<div class="metric"><small>${esc(label)}</small><b>${n}</b><span class="barGo">→</span></div>`
             }
             function bar(label, n, max) {
                 return `<div class="bar"><span>${esc(label)}</span><div class="track"><div class="fill" style="width:${max ? 100 * n / max : 0}%"></div></div><b>${n}</b></div>`
@@ -983,7 +1132,11 @@ const isDateCol=h=>{const c=columnConfig[h];if(c&&c.type)return c.type==='date';
             const ataOf=(r,s)=>{const i=s.ataCol;return normalized(i>=0?r[i]:'')};
             const partOf=(r,s)=>{const i=s.partCol;return normalized(i>=0?r[i]:'')};
             const matchOf=(r,s)=>{const ata=ataOf(r,s),part=partOf(r,s);if(ata&&part.length>=5)return ata+part.slice(0,5);let i=idx(s,'MATCH KEY');return i>=0?normalized(r[i]):''};
-            let ataFilter='',matchKeyFilter='',sortCol=-1,sortDir=1,myPage=0,exactStatusFilter=null;
+            let ataFilter='',matchKeyFilter='',sortCol=-1,sortDir=1,myPage=0,exactStatusFilter=null,tableSorts={};
+function getSort(scope){return tableSorts[scope]||{key:null,dir:1}}
+function thSort(scope,key,label){const st=getSort(scope),act=st.key===key;return `<span class="sortHdr ${act?'active':''}" data-tsort="${esc(scope)}" data-tkey="${esc(key)}">${esc(label)}<span class="sortInd">${act?(st.dir===1?'▲':'▼'):'⇅'}</span></span>`}
+function sortItems(items,scope,getters,dateKeys=[]){const st=getSort(scope);if(!st.key||!getters[st.key])return items;const get=getters[st.key],isD=dateKeys.includes(st.key);return [...items].sort((a,b)=>{const va=String(get(a)??'').trim(),vb=String(get(b)??'').trim();if(!va&&!vb)return 0;if(!va)return 1;if(!vb)return -1;if(isD){const da=date(va),dbv=date(vb);if(da&&dbv)return(da-dbv)*st.dir}const na=Number(va),nb=Number(vb);if(!isNaN(na)&&!isNaN(nb))return(na-nb)*st.dir;return va.localeCompare(vb,undefined,{numeric:true,sensitivity:'base'})*st.dir})}
+function bindTableSorts(rerender){document.querySelectorAll('[data-tsort]').forEach(el=>el.onclick=()=>{const sc=el.dataset.tsort,k=el.dataset.tkey,cur=getSort(sc);if(cur.key===k){if(cur.dir===1)tableSorts[sc]={key:k,dir:-1};else tableSorts[sc]={key:null,dir:1}}else tableSorts[sc]={key:k,dir:1};rerender()})}
 function jumpToMatchKey(mk,fallbackSheet='FILL SHEET'){
   const hasFill=mk&&db['FILL SHEET']&&db['FILL SHEET'].rows.some(r=>matchOf(r,db['FILL SHEET'])===mk);
   view=hasFill?'FILL SHEET':(db[fallbackSheet]?fallbackSheet:'FILL SHEET');
@@ -1024,7 +1177,7 @@ function jumpToMatchKey(mk,fallbackSheet='FILL SHEET'){
             }
             const TRACKED=[['Self evaluation','SELF EVALUATION DATE',2],['Inspector proficiency','INSPECTOR PROFICIENCY DATE DD/MM/YY',1],['Competency 19910','COMPETENCY DATE FOR ID 19910',null],['Competency 29582','COMPETENCY DATE FOR ID 29582',null]];
             function dueEvents(){const events=[],seenKeys=new Set();const order=['FILL SHEET',...activeSheets().filter(n=>n!=='FILL SHEET')];for(const name of order){const sheet=db[name];if(!sheet)continue;sheet.rows.forEach((r,i)=>{const mk=matchOf(r,sheet);for(const [label,col,y] of TRACKED){if(columnConfig[col]?.countdownCol)continue;const j=idx(sheet,col);if(j<0||!r[j])continue;const sig=mk?`${mk}|${label}`:'';if(sig&&seenKeys.has(sig))continue;const due=plus(r[j],y??years),days=diff(due);if(days!==null&&days<=alertDays){if(sig)seenKeys.add(sig);events.push({name,i,r,sheet,label,days,due:fmtIsoDate(due),mk})}}for(const [col,cfg] of Object.entries(columnConfig)){if(!cfg||cfg.type!=='date'||!cfg.countdownCol||!(Number(cfg.duration)>0))continue;const j=idx(sheet,col);if(j<0||!r[j])continue;const sig=mk?`${mk}|${col}`:'';if(sig&&seenKeys.has(sig))continue;const due=plusDuration(r[j],cfg.duration,cfg.unit||'years'),days=diff(due);if(days!==null&&days<=alertDays){if(sig)seenKeys.add(sig);events.push({name,i,r,sheet,label:col,days,due:fmtIsoDate(due),mk})}}})}return events.sort((a,b)=>a.days-b.days)}
-            function renderDue(){let all=dueEvents(),q=(mineFilters.dueSearch||'').toLowerCase();if(q)all=all.filter(o=>[o.name,o.label,o.due,...o.r].join(' ').toLowerCase().includes(q));const shown=all.slice(page*50,(page+1)*50);$('view').innerHTML=`<div class="metrics">${m('Due / expired',all.length)}${m('Overdue',all.filter(o=>o.days<0).length)}${m('Threshold (days)',alertDays)}</div><div class="tools"><input class="field" id="dueSearch" placeholder="Search due records" value="${esc(mineFilters.dueSearch||'')}"><button class="btn secondary" id="dueExportCsv">Export CSV</button><button class="btn secondary" id="enableNotify">Enable browser notifications</button></div><div class="card"><div class="head">Expiry Alerts · ${all.length} date events</div><div class="scroll"><table><thead><tr><th>Sheet</th><th>ATA / CMM</th><th>Part number</th><th>Date type</th><th>Expiry</th><th>Remaining</th><th>Action</th></tr></thead><tbody>${shown.map(o=>`<tr><td>${esc(sheetLabel(o.name))}</td><td>${esc(o.r[o.sheet.ataCol])}</td><td>${esc(o.r[o.sheet.partCol])}</td><td>${esc(o.label)}</td><td>${esc(o.due)}</td><td style="color:${o.days<0?'#fb7185':'#fbbf24'}">${o.days<0?Math.abs(o.days)+' days overdue':o.days+' days left'}</td><td><button class="btn secondary" data-due="${esc(o.name)}:${o.i}" data-mk="${esc(o.mk||'')}">View</button></td></tr>`).join('')||'<tr><td colspan="7">No dates within threshold</td></tr>'}</tbody></table></div><div class="pager"><button class="btn secondary" id="duePrev" ${page===0?'disabled':''}>Previous</button> ${all.length?page*50+1:0}–${Math.min(all.length,(page+1)*50)} of ${all.length} <button class="btn secondary" id="dueNext" ${(page+1)*50>=all.length?'disabled':''}>Next</button></div></div>`;$('dueSearch').oninput=e=>{mineFilters.dueSearch=e.target.value;page=0;render();$('dueSearch').focus()};$('duePrev').onclick=()=>{page--;render()};$('dueNext').onclick=()=>{page++;render()};$('dueExportCsv').onclick=()=>downloadCsv('expiry-alerts.csv',['Capability','ATA / CMM','Part number','Date type','Expiry','Days remaining'],all.map(o=>[sheetLabel(o.name),o.r[o.sheet.ataCol],o.r[o.sheet.partCol],o.label,o.due,o.days]));document.querySelectorAll('[data-due]').forEach(b=>b.onclick=()=>{const [n]=b.dataset.due.split(':');jumpToMatchKey(b.dataset.mk,n)});$('enableNotify').onclick=async()=>{if(!('Notification'in window))return showToast('Browser notifications unavailable');const permission=await Notification.requestPermission();if(permission==='granted')popupDue(true)}}
+            function renderDue(){let all=dueEvents(),q=(mineFilters.dueSearch||'').toLowerCase();if(q)all=all.filter(o=>[o.name,o.label,o.due,...o.r].join(' ').toLowerCase().includes(q));all=sortItems(all,'due',{sheet:o=>sheetLabel(o.name),ata:o=>o.r[o.sheet.ataCol],part:o=>o.r[o.sheet.partCol],type:o=>o.label,due:o=>o.due,days:o=>o.days},['due']);const shown=all.slice(page*50,(page+1)*50);$('view').innerHTML=`<div class="metrics">${m('Due / expired',all.length)}${m('Overdue',all.filter(o=>o.days<0).length)}${m('Threshold (days)',alertDays)}</div><div class="tools"><input class="field" id="dueSearch" placeholder="Search due records" value="${esc(mineFilters.dueSearch||'')}"><button class="btn secondary" id="dueExportCsv">Export CSV</button><button class="btn secondary" id="enableNotify">Enable browser notifications</button></div><div class="card"><div class="head">Expiry Alerts · ${all.length} date events</div><div class="scroll"><table><thead><tr><th>${thSort('due','sheet','Capability')}</th><th>${thSort('due','ata','ATA / CMM')}</th><th>${thSort('due','part','Part number')}</th><th>${thSort('due','type','Date type')}</th><th>${thSort('due','due','Expiry')}</th><th>${thSort('due','days','Remaining')}</th><th>Action</th></tr></thead><tbody>${shown.map(o=>`<tr><td>${esc(sheetLabel(o.name))}</td><td>${esc(o.r[o.sheet.ataCol])}</td><td>${esc(o.r[o.sheet.partCol])}</td><td>${esc(o.label)}</td><td>${esc(o.due)}</td><td style="color:${o.days<0?'#fb7185':'#fbbf24'}">${o.days<0?Math.abs(o.days)+' days overdue':o.days+' days left'}</td><td><button class="btn secondary" data-due="${esc(o.name)}:${o.i}" data-mk="${esc(o.mk||'')}">View</button></td></tr>`).join('')||'<tr><td colspan="7">No dates within threshold</td></tr>'}</tbody></table></div><div class="pager"><button class="btn secondary" id="duePrev" ${page===0?'disabled':''}>Previous</button> ${all.length?page*50+1:0}–${Math.min(all.length,(page+1)*50)} of ${all.length} <button class="btn secondary" id="dueNext" ${(page+1)*50>=all.length?'disabled':''}>Next</button></div></div>`;$('dueSearch').oninput=e=>{mineFilters.dueSearch=e.target.value;page=0;render();$('dueSearch').focus()};$('duePrev').onclick=()=>{page--;render()};$('dueNext').onclick=()=>{page++;render()};bindTableSorts(()=>{page=0;render()});$('dueExportCsv').onclick=()=>downloadCsv('expiry-alerts.csv',['Capability','ATA / CMM','Part number','Date type','Expiry','Days remaining'],all.map(o=>[sheetLabel(o.name),o.r[o.sheet.ataCol],o.r[o.sheet.partCol],o.label,o.due,o.days]));document.querySelectorAll('[data-due]').forEach(b=>b.onclick=()=>{const [n]=b.dataset.due.split(':');jumpToMatchKey(b.dataset.mk,n)});$('enableNotify').onclick=async()=>{if(!('Notification'in window))return showToast('Browser notifications unavailable');const permission=await Notification.requestPermission();if(permission==='granted')popupDue(true)}}
             let lastNotice='';function popupDue(force=false){if(!db.FAA)return;const all=dueEvents();if(!all.length)return;const overdue=all.filter(x=>x.days<0).length,key=new Date().toDateString()+'|'+all.length+'|'+overdue;if(!force&&key===lastNotice)return;lastNotice=key;document.getElementById('expiryToast')?.remove();const box=document.createElement('div');box.id='expiryToast';box.style.cssText='position:fixed;bottom:18px;right:18px;z-index:99;background:#172d4c;color:white;border:1px solid #60a5fa;border-radius:10px;padding:17px;max-width:360px;box-shadow:0 8px 25px #0008';box.innerHTML=`<strong>Expiry notification</strong><p>${all.length} folders document due within ${alertDays} days; ${overdue} overdue</p><button class="btn" id="seeDue">Review</button> <button class="btn secondary" id="closeDue">Dismiss</button>`;document.body.appendChild(box);$('seeDue').onclick=()=>{box.remove();view='alerts';page=0;render()};$('closeDue').onclick=()=>box.remove();if('Notification'in window&&Notification.permission==='granted'&&document.visibilityState==='visible')new Notification('Folder Controller',{body:`${all.length} folders document due within ${alertDays} days; ${overdue} overdue`})}
             const approvalCollection=()=>collection(firestore,'folderController_statusApprovals');
             async function refreshApprovals(){if(!['admin','supervisor'].includes(me?.role)){approvalItems=[];return}try{const snapshot=await getDocs(approvalCollection());let items=snapshot.docs.map(d=>({id:d.id,...d.data()}));if(me.role==='supervisor'){const supIds=new Set(userDirectory.map(u=>String(u.employeeId)));items=items.filter(x=>supIds.has(String(x.employeeId)))}approvalItems=items;approvalError=''}catch(e){approvalItems=[];approvalError='Unable to load approval requests: '+e.message;throw e}}
@@ -1119,7 +1272,7 @@ function pendingCount(){return approvalItems.filter(x=>x.state==='pending').leng
               });
               const prevView=view;await load();view=prevView==='supervisor'?'supervisor':'approvals';render()});
             }
-            function renderApprovals(){if(me.role!=='admin')return;$('view').innerHTML='<div class="note">Loading approvals...</div>';const pending=approvalItems.filter(x=>x.state==='pending').sort((a,b)=>String(b.submittedAt||'').localeCompare(String(a.submittedAt||'')));const history=approvalItems.filter(x=>['approved','rejected'].includes(x.state)).sort((a,b)=>String(b.reviewedAt||'').localeCompare(String(a.reviewedAt||'')));const whoLabel=id=>{if(!id)return'—';const u=userDirectory.find(z=>String(z.employeeId)===String(id));return u?`${u.name} (${id})`:String(id)};$('view').innerHTML=`<div class="card"><div class="head">Pending Status Approvals · ${pending.length} <button class="btn secondary" id="refreshApproval">Refresh</button></div>${approvalError?`<div class="note">${esc(approvalError)}</div>`:''}<div class="scroll"><table><thead><tr><th>Capability</th><th>ATA / CMM</th><th>Match key</th><th>Employee ID</th><th>Field</th><th>Previous</th><th>Requested</th><th>Submitted at</th><th>Final approved status (editable)</th><th>Review reason</th><th>Action</th></tr></thead><tbody>${pending.map(x=>`<tr><td>${esc(sheetLabel(x.sheet))}</td><td>${esc(approvalAta(x))}</td><td>${esc(x.matchKey)}</td><td>${esc(whoLabel(x.employeeId))}</td><td>${esc(x.field)}</td><td>${esc(x.previousValue)}</td><td>${esc(x.proposedValue)}</td><td>${esc(fmtTime(x.submittedAt))}</td><td><input class="field finalStatus" data-id="${esc(x.id)}" value="${esc(x.proposedValue)}" aria-label="Final approved status" style="min-width:150px"></td><td><textarea class="field reviewReason" data-id="${esc(x.id)}" rows="2" placeholder="Reason required"></textarea></td><td style="white-space:nowrap"><button class="btn secondary" data-app-detail="${esc(x.matchKey)}" data-app-sheet="${esc(x.sheet)}">Detail</button> <button class="btn" data-approve="${esc(x.id)}">Approve</button> <button class="btn red" data-reject="${esc(x.id)}">Reject</button></td></tr>`).join('')||'<tr><td colspan="11">No pending approvals</td></tr>'}</tbody></table></div></div><div class="card"><div class="head">Recent Decisions (Approved / Rejected) · ${history.length}</div><div class="scroll"><table><thead><tr><th>Capability</th><th>ATA / CMM</th><th>Submitted by</th><th>Submitted at</th><th>Field</th><th>Previous</th><th>Requested</th><th>Decision</th><th>Final status</th><th>Reviewed by</th><th>Reviewed at</th><th>Reason</th></tr></thead><tbody>${history.slice(appHistPage*50,(appHistPage+1)*50).map(x=>`<tr><td>${esc(sheetLabel(x.sheet))}</td><td>${esc(x.ataReference||x.matchKey)}</td><td>${esc(whoLabel(x.employeeId))}</td><td>${esc(fmtTime(x.submittedAt))}</td><td>${esc(x.field)}</td><td>${esc(x.previousValue)}</td><td>${esc(x.proposedValue)}</td><td><span class="badge ${x.state==='approved'?'green':'bad'}">${esc(x.state)}</span></td><td>${esc(x.finalValue||'—')}</td><td><b>${esc(whoLabel(x.reviewedBy))}</b></td><td>${esc(fmtTime(x.reviewedAt))}</td><td>${esc(x.reviewComment||'')}</td></tr>`).join('')||'<tr><td colspan="12">No reviewed decisions yet</td></tr>'}</tbody></table></div><div class="pager"><button class="btn secondary" id="histPrev" ${appHistPage===0?'disabled':''}>Previous</button> ${history.length?appHistPage*50+1:0}–${Math.min(history.length,(appHistPage+1)*50)} of ${history.length} <button class="btn secondary" id="histNext" ${(appHistPage+1)*50>=history.length?'disabled':''}>Next</button></div></div>`;$('histPrev').onclick=()=>{appHistPage--;renderApprovals()};$('histNext').onclick=()=>{appHistPage++;renderApprovals()};document.querySelectorAll('[data-app-detail]').forEach(b=>b.onclick=()=>jumpToMatchKey(b.dataset.appDetail,b.dataset.appSheet));$('refreshApproval').onclick=()=>withLoading('Refreshing approvals...',async()=>{await refreshApprovals().catch(e=>approvalError=e.message);renderApprovals()});document.querySelectorAll('[data-approve]').forEach(b=>b.onclick=async()=>{const x=approvalItems.find(x=>x.id===b.dataset.approve);const reason=[...document.querySelectorAll('.reviewReason')].find(t=>t.dataset.id===x.id)?.value.trim();if(!reason)return showToast('Enter approval reason',true);if(await askConfirm('Approve this status update?'))reviewProposal(x,true,reason,[...document.querySelectorAll('.finalStatus')].find(t=>t.dataset.id===x.id)?.value).catch(e=>showToast(e.message,true))});document.querySelectorAll('[data-reject]').forEach(b=>b.onclick=async()=>{const x=approvalItems.find(x=>x.id===b.dataset.reject);const reason=[...document.querySelectorAll('.reviewReason')].find(t=>t.dataset.id===x.id)?.value.trim();if(!reason)return showToast('Enter rejection reason',true);if(await askConfirm('Reject this status update?'))reviewProposal(x,false,reason,'').catch(e=>showToast(e.message,true))})}
+            function renderApprovals(){if(me.role!=='admin')return;$('view').innerHTML='<div class="note">Loading approvals...</div>';const whoLabel=id=>{if(!id)return'—';const u=userDirectory.find(z=>String(z.employeeId)===String(id));return u?`${u.name} (${id})`:String(id)};let pending=approvalItems.filter(x=>x.state==='pending').sort((a,b)=>String(b.submittedAt||'').localeCompare(String(a.submittedAt||'')));pending=sortItems(pending,'appPend',{sheet:x=>sheetLabel(x.sheet),ata:x=>approvalAta(x),mk:x=>x.matchKey,emp:x=>whoLabel(x.employeeId),field:x=>x.field,prev:x=>x.previousValue,req:x=>x.proposedValue,sub:x=>x.submittedAt},['sub']);let history=approvalItems.filter(x=>['approved','rejected'].includes(x.state)).sort((a,b)=>String(b.reviewedAt||'').localeCompare(String(a.reviewedAt||'')));history=sortItems(history,'appHist',{sheet:x=>sheetLabel(x.sheet),ata:x=>x.ataReference||x.matchKey,emp:x=>whoLabel(x.employeeId),sub:x=>x.submittedAt,field:x=>x.field,prev:x=>x.previousValue,req:x=>x.proposedValue,dec:x=>x.state,fin:x=>x.finalValue||'',rev:x=>whoLabel(x.reviewedBy),revAt:x=>x.reviewedAt},['sub','revAt']);$('view').innerHTML=`<div class="card"><div class="head">Pending Status Approvals · ${pending.length} <button class="btn secondary" id="refreshApproval">Refresh</button></div>${approvalError?`<div class="note">${esc(approvalError)}</div>`:''}<div class="scroll"><table><thead><tr><th>${thSort('appPend','sheet','Capability')}</th><th>${thSort('appPend','ata','ATA / CMM')}</th><th>${thSort('appPend','mk','Match key')}</th><th>${thSort('appPend','emp','Employee ID')}</th><th>${thSort('appPend','field','Field')}</th><th>${thSort('appPend','prev','Previous')}</th><th>${thSort('appPend','req','Requested')}</th><th>${thSort('appPend','sub','Submitted at')}</th><th>Final approved status (editable)</th><th>Review reason</th><th>Action</th></tr></thead><tbody>${pending.map(x=>`<tr><td>${esc(sheetLabel(x.sheet))}</td><td>${esc(approvalAta(x))}</td><td>${esc(x.matchKey)}</td><td>${esc(whoLabel(x.employeeId))}</td><td>${esc(x.field)}</td><td>${esc(x.previousValue)}</td><td>${esc(x.proposedValue)}</td><td>${esc(fmtTime(x.submittedAt))}</td><td><input class="field finalStatus" data-id="${esc(x.id)}" value="${esc(x.proposedValue)}" aria-label="Final approved status" style="min-width:150px"></td><td><textarea class="field reviewReason" data-id="${esc(x.id)}" rows="2" placeholder="Reason required"></textarea></td><td style="white-space:nowrap"><button class="btn secondary" data-app-detail="${esc(x.matchKey)}" data-app-sheet="${esc(x.sheet)}">Detail</button> <button class="btn" data-approve="${esc(x.id)}">Approve</button> <button class="btn red" data-reject="${esc(x.id)}">Reject</button></td></tr>`).join('')||'<tr><td colspan="11">No pending approvals</td></tr>'}</tbody></table></div></div><div class="card"><div class="head">Recent Decisions (Approved / Rejected) · ${history.length}</div><div class="scroll"><table><thead><tr><th>${thSort('appHist','sheet','Capability')}</th><th>${thSort('appHist','ata','ATA / CMM')}</th><th>${thSort('appHist','emp','Submitted by')}</th><th>${thSort('appHist','sub','Submitted at')}</th><th>${thSort('appHist','field','Field')}</th><th>${thSort('appHist','prev','Previous')}</th><th>${thSort('appHist','req','Requested')}</th><th>${thSort('appHist','dec','Decision')}</th><th>${thSort('appHist','fin','Final status')}</th><th>${thSort('appHist','rev','Reviewed by')}</th><th>${thSort('appHist','revAt','Reviewed at')}</th><th>Reason</th></tr></thead><tbody>${history.slice(appHistPage*50,(appHistPage+1)*50).map(x=>`<tr><td>${esc(sheetLabel(x.sheet))}</td><td>${esc(x.ataReference||x.matchKey)}</td><td>${esc(whoLabel(x.employeeId))}</td><td>${esc(fmtTime(x.submittedAt))}</td><td>${esc(x.field)}</td><td>${esc(x.previousValue)}</td><td>${esc(x.proposedValue)}</td><td><span class="badge ${x.state==='approved'?'green':'bad'}">${esc(x.state)}</span></td><td>${esc(x.finalValue||'—')}</td><td><b>${esc(whoLabel(x.reviewedBy))}</b></td><td>${esc(fmtTime(x.reviewedAt))}</td><td>${esc(x.reviewComment||'')}</td></tr>`).join('')||'<tr><td colspan="12">No reviewed decisions yet</td></tr>'}</tbody></table></div><div class="pager"><button class="btn secondary" id="histPrev" ${appHistPage===0?'disabled':''}>Previous</button> ${history.length?appHistPage*50+1:0}–${Math.min(history.length,(appHistPage+1)*50)} of ${history.length} <button class="btn secondary" id="histNext" ${(appHistPage+1)*50>=history.length?'disabled':''}>Next</button></div></div>`;$('histPrev').onclick=()=>{appHistPage--;renderApprovals()};$('histNext').onclick=()=>{appHistPage++;renderApprovals()};bindTableSorts(()=>{appHistPage=0;renderApprovals()});document.querySelectorAll('[data-app-detail]').forEach(b=>b.onclick=()=>jumpToMatchKey(b.dataset.appDetail,b.dataset.appSheet));$('refreshApproval').onclick=()=>withLoading('Refreshing approvals...',async()=>{await refreshApprovals().catch(e=>approvalError=e.message);renderApprovals()});document.querySelectorAll('[data-approve]').forEach(b=>b.onclick=async()=>{const x=approvalItems.find(x=>x.id===b.dataset.approve);const reason=[...document.querySelectorAll('.reviewReason')].find(t=>t.dataset.id===x.id)?.value.trim();if(!reason)return showToast('Enter approval reason',true);if(await askConfirm('Approve this status update?'))reviewProposal(x,true,reason,[...document.querySelectorAll('.finalStatus')].find(t=>t.dataset.id===x.id)?.value).catch(e=>showToast(e.message,true))});document.querySelectorAll('[data-reject]').forEach(b=>b.onclick=async()=>{const x=approvalItems.find(x=>x.id===b.dataset.reject);const reason=[...document.querySelectorAll('.reviewReason')].find(t=>t.dataset.id===x.id)?.value.trim();if(!reason)return showToast('Enter rejection reason',true);if(await askConfirm('Reject this status update?'))reviewProposal(x,false,reason,'').catch(e=>showToast(e.message,true))})}
 
             async function saveSupervisorComment(name, i, comment) {
               if(!['admin','supervisor'].includes(me.role)) throw Error('Supervisor or admin only');
@@ -1158,7 +1311,7 @@ function pendingCount(){return approvalItems.filter(x=>x.state==='pending').leng
               };
               const totalDone = allAssigned.filter(x => isDone(x.r, x.s)).length;
               const pct = allAssigned.length ? Math.round(100 * totalDone / allAssigned.length) : 0;
-              const pendingReqs = approvalItems.filter(x => x.state === 'pending' && supIds.has(String(x.employeeId))).sort((a,b)=>String(b.submittedAt||'').localeCompare(String(a.submittedAt||'')));
+              let pendingReqs = approvalItems.filter(x => x.state === 'pending' && supIds.has(String(x.employeeId))).sort((a,b)=>String(b.submittedAt||'').localeCompare(String(a.submittedAt||'')));pendingReqs=sortItems(pendingReqs,'supPend',{user:x=>userMap.get(String(x.employeeId))?.name||x.employeeId,sheet:x=>sheetLabel(x.sheet),ata:x=>x.ataReference||x.matchKey,field:x=>x.field,prev:x=>x.previousValue,req:x=>x.proposedValue,sub:x=>x.submittedAt},['sub']);
               const userCards = supervised.map(u => {
                 const uid = String(u.employeeId);
                 const rows = allAssigned.filter(x => x.assigned.includes(uid));
@@ -1175,11 +1328,12 @@ function pendingCount(){return approvalItems.filter(x=>x.state==='pending').leng
                 const fmtCounts = obj => Object.entries(obj).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<span class="badge" style="margin:2px">${esc(k)}: ${v}</span>`).join('') || '<span class="muted">None</span>';
                 return `<div class="card"><div class="head" style="display:flex;justify-content:space-between;align-items:center"><span>${esc(u.name)} (${esc(uid)})</span><button class="btn secondary" data-sup-user="${esc(uid)}">${supFilterUser===uid?'Show all':'Filter'}</button></div><div class="body"><div class="bar"><span>Completed (${done}/${rows.length})</span><div class="track"><div class="fill" style="width:${upct}%"></div></div><b>${upct}%</b></div><div style="margin-top:8px"><small class="muted">STATUS 1:</small> ${fmtCounts(s1)}</div><div style="margin-top:6px"><small class="muted">STATUS 2:</small> ${fmtCounts(s2)}</div></div></div>`;
               }).join('');
-              const filteredRows = allAssigned.filter(x => {
+              let filteredRows = allAssigned.filter(x => {
                 if (supFilterUser && !x.assigned.includes(supFilterUser)) return false;
                 if (supSearch && ![x.name, ...x.r, ...x.assigned.map(id => userMap.get(id)?.name || id)].join(' ').toLowerCase().includes(supSearch.toLowerCase())) return false;
                 return true;
               });
+              filteredRows=sortItems(filteredRows,'supRows',{user:x=>x.assigned.map(id=>userMap.get(id)?.name||id).join(', '),sheet:x=>sheetLabel(x.name),ata:x=>x.r[x.s.ataCol],part:x=>x.r[x.s.partCol],s1:x=>x.r[idx(x.s,'STATUS 1')],s2:x=>x.r[idx(x.s,'STATUS 2')],comment:x=>x.r[idx(x.s,'SUPERVISOR COMMENT')]||''});
               $('view').innerHTML = `
                 <div class="metrics">
                   ${m('Supervised users', supervised.length)}
@@ -1191,7 +1345,7 @@ function pendingCount(){return approvalItems.filter(x=>x.state==='pending').leng
                 <div class="grid">${userCards || '<div class="card"><div class="body muted">No supervised users assigned yet. Admins can assign a Supervisor in User controller.</div></div>'}</div>
                 <div class="card">
                   <div class="head">Pending Status Requests from Team · ${pendingReqs.length} <button class="btn secondary" id="supRefreshApp">Refresh</button></div>
-                  <div class="scroll"><table><thead><tr><th>User</th><th>Capability</th><th>ATA / CMM</th><th>Field</th><th>Previous</th><th>Requested</th><th>Submitted at</th><th>Final status</th><th>Supervisor comment</th><th>Action</th></tr></thead><tbody>${pendingReqs.map(x => {
+                  <div class="scroll"><table><thead><tr><th>${thSort('supPend','user','User')}</th><th>${thSort('supPend','sheet','Capability')}</th><th>${thSort('supPend','ata','ATA / CMM')}</th><th>${thSort('supPend','field','Field')}</th><th>${thSort('supPend','prev','Previous')}</th><th>${thSort('supPend','req','Requested')}</th><th>${thSort('supPend','sub','Submitted at')}</th><th>Final status</th><th>Supervisor comment</th><th>Action</th></tr></thead><tbody>${pendingReqs.map(x => {
                     const u = userMap.get(String(x.employeeId));
                     return `<tr><td>${esc(u ? u.name + ' (' + x.employeeId + ')' : x.employeeId)}</td><td>${esc(sheetLabel(x.sheet))}</td><td>${esc(x.ataReference || x.matchKey)}</td><td>${esc(x.field)}</td><td>${esc(x.previousValue)}</td><td>${esc(x.proposedValue)}</td><td>${esc(fmtTime(x.submittedAt))}</td><td><input class="field supFinalStatus" data-id="${esc(x.id)}" value="${esc(x.proposedValue)}" style="min-width:130px"></td><td><textarea class="field supReviewReason" data-id="${esc(x.id)}" rows="2" placeholder="Comment required"></textarea></td><td><button class="btn" data-sup-approve="${esc(x.id)}">Accept</button> <button class="btn red" data-sup-reject="${esc(x.id)}">Reject</button></td></tr>`;
                   }).join('') || '<tr><td colspan="10">No pending status requests from supervised users</td></tr>'}</tbody></table></div>
@@ -1199,14 +1353,14 @@ function pendingCount(){return approvalItems.filter(x=>x.state==='pending').leng
                 <div class="card">
                   <div class="head">Detailed Team Folders · ${filteredRows.length} of ${allAssigned.length}${supFilterUser ? ' (Filtered: ' + esc(userMap.get(supFilterUser)?.name || supFilterUser) + ')' : ''}</div>
                   <div class="body"><div class="tools"><input class="field" id="supSearchInput" placeholder="Search team folders..." value="${esc(supSearch)}"><button class="btn secondary" id="supExportCsv">Export CSV</button>${supFilterUser ? '<button class="btn secondary" id="supClearFilter">Show all users</button>' : ''}</div></div>
-                  <div class="scroll"><table><thead><tr><th>Assigned User</th><th>Capability</th><th>ATA/CMM</th><th>Part number</th><th>STATUS 1</th><th>STATUS 2</th><th>Supervisor Comment</th></tr></thead><tbody>${filteredRows.slice(supPage * 50, (supPage + 1) * 50).map(x => {
+                  <div class="scroll"><table><thead><tr><th>${thSort('supRows','user','Assigned User')}</th><th>${thSort('supRows','sheet','Capability')}</th><th>${thSort('supRows','ata','ATA/CMM')}</th><th>${thSort('supRows','part','Part number')}</th><th>${thSort('supRows','s1','STATUS 1')}</th><th>${thSort('supRows','s2','STATUS 2')}</th><th>${thSort('supRows','comment','Supervisor Comment')}</th></tr></thead><tbody>${filteredRows.slice(supPage * 50, (supPage + 1) * 50).map(x => {
                     const cIdx = idx(x.s, 'SUPERVISOR COMMENT');
                     const curComment = cIdx >= 0 ? (x.r[cIdx] || '') : '';
                     return `<tr><td>${esc(x.assigned.map(id => (userMap.get(id)?.name || id) + ' (' + id + ')').join(', '))}</td><td>${esc(sheetLabel(x.name))}</td><td>${esc(x.r[x.s.ataCol])}</td><td>${esc(x.r[x.s.partCol])}</td><td>${esc(x.r[idx(x.s, 'STATUS 1')])}</td><td>${esc(x.r[idx(x.s, 'STATUS 2')])}</td><td style="min-width:260px;white-space:nowrap"><input class="field supCommentInput" value="${esc(curComment)}" placeholder="Add comment..." style="width:180px"> <button class="btn secondary" data-sup-comment="${esc(x.name)}:${x.i}">Save</button></td></tr>`;
                   }).join('') || '<tr><td colspan="7">No matching assigned folders</td></tr>'}</tbody></table></div>
                   <div class="pager"><button class="btn secondary" id="supPrev" ${supPage===0?'disabled':''}>Previous</button> ${filteredRows.length?supPage*50+1:0}–${Math.min(filteredRows.length,(supPage+1)*50)} of ${filteredRows.length} <button class="btn secondary" id="supNext" ${(supPage+1)*50>=filteredRows.length?'disabled':''}>Next</button></div>
                 </div>`;
-              $('supPrev').onclick=()=>{supPage--;render()};$('supNext').onclick=()=>{supPage++;render()};
+              $('supPrev').onclick=()=>{supPage--;render()};$('supNext').onclick=()=>{supPage++;render()};bindTableSorts(()=>{supPage=0;render()});
               $('supExportCsv').onclick=()=>downloadCsv('team-folders.csv',['Assigned User','Capability','ATA / CMM','Part number','STATUS 1','STATUS 2','Supervisor Comment'],filteredRows.map(x=>[x.assigned.map(id=>(userMap.get(id)?.name||id)+' ('+id+')').join('; '),sheetLabel(x.name),x.r[x.s.ataCol],x.r[x.s.partCol],x.r[idx(x.s,'STATUS 1')],x.r[idx(x.s,'STATUS 2')],x.r[idx(x.s,'SUPERVISOR COMMENT')]||'']));
               document.querySelectorAll('[data-sup-user]').forEach(b => b.onclick = () => { supFilterUser = supFilterUser === b.dataset.supUser ? '' : b.dataset.supUser; supPage = 0; render(); });
               if ($('supClearFilter')) $('supClearFilter').onclick = () => { supFilterUser = ''; render(); };
@@ -1244,7 +1398,7 @@ function pendingCount(){return approvalItems.filter(x=>x.state==='pending').leng
                 groups.get(ata).push({r,i,ata,mk:matchOf(r,s)});
               });
               const dupes=[...groups.entries()].filter(([,list])=>list.length>1).sort((a,b)=>a[0].localeCompare(b[0]));
-              const flat=dupes.flatMap(([,list])=>list);
+              const flat=sortItems(dupes.flatMap(([,list])=>list),'sameata',{ata:o=>o.r[s.ataCol],mk:o=>o.mk,part:o=>o.r[s.partCol],s1:o=>o.r[idx(s,'STATUS 1')],s2:o=>o.r[idx(s,'STATUS 2')],owner:o=>o.r[idx(s,'OWNER')]});
               $('view').innerHTML=`
                 <div class="tools">
                   <select class="field" id="sameAtaSelectSheet">${activeSheets().map(n=>`<option value="${esc(n)}" ${n===sameAtaSheet?'selected':''}>${esc(sheetLabel(n))}</option>`).join('')}</select>
@@ -1266,10 +1420,10 @@ function pendingCount(){return approvalItems.filter(x=>x.state==='pending').leng
                 </div>
                 <div class="card">
                   <div class="head">Same ATA / CMM References in ${esc(sheetLabel(sameAtaSheet))} · ${dupes.length} ATA groups (${flat.length} rows)</div>
-                  <div class="scroll"><table><thead><tr><th>Select</th><th>ATA / CMM</th><th>Match Key</th><th>Part number</th><th>STATUS 1</th><th>STATUS 2</th><th>Owner</th><th>Action</th></tr></thead><tbody>${flat.map(o=>`<tr><td><input type="checkbox" class="sameAtaChk" data-row="${o.i}" ${sameAtaSelected.has(o.i)?'checked':''}></td><td><b>${esc(o.r[s.ataCol])}</b></td><td>${esc(o.mk)}</td><td>${esc(o.r[s.partCol])}</td><td>${esc(o.r[idx(s,'STATUS 1')])}</td><td>${esc(o.r[idx(s,'STATUS 2')])}</td><td>${esc(o.r[idx(s,'OWNER')])}</td><td style="white-space:nowrap"><button class="btn secondary" data-sa-edit="${o.i}">Edit</button> <button class="btn red" data-sa-del="${o.i}">Remove</button></td></tr>`).join('')||'<tr><td colspan="8">No duplicate ATA / CMM references found</td></tr>'}</tbody></table></div>
+                  <div class="scroll"><table><thead><tr><th>Select</th><th>${thSort('sameata','ata','ATA / CMM')}</th><th>${thSort('sameata','mk','Match Key')}</th><th>${thSort('sameata','part','Part number')}</th><th>${thSort('sameata','s1','STATUS 1')}</th><th>${thSort('sameata','s2','STATUS 2')}</th><th>${thSort('sameata','owner','Owner')}</th><th>Action</th></tr></thead><tbody>${flat.map(o=>`<tr><td><input type="checkbox" class="sameAtaChk" data-row="${o.i}" ${sameAtaSelected.has(o.i)?'checked':''}></td><td><b>${esc(o.r[s.ataCol])}</b></td><td>${esc(o.mk)}</td><td>${esc(o.r[s.partCol])}</td><td>${esc(o.r[idx(s,'STATUS 1')])}</td><td>${esc(o.r[idx(s,'STATUS 2')])}</td><td>${esc(o.r[idx(s,'OWNER')])}</td><td style="white-space:nowrap"><button class="btn secondary" data-sa-edit="${o.i}">Edit</button> <button class="btn red" data-sa-del="${o.i}">Remove</button></td></tr>`).join('')||'<tr><td colspan="8">No duplicate ATA / CMM references found</td></tr>'}</tbody></table></div>
                 </div>`;
               $('sameAtaSelectSheet').onchange=e=>{sameAtaSheet=e.target.value;sameAtaSelected.clear();render()};
-              $('sameAtaBack').onclick=()=>{view='settings';render()};
+              $('sameAtaBack').onclick=()=>{view='settings';render()};bindTableSorts(()=>render());
               document.querySelectorAll('.sameAtaChk').forEach(x=>x.onchange=()=>{if(x.checked)sameAtaSelected.add(+x.dataset.row);else sameAtaSelected.delete(+x.dataset.row)});
               $('sameAtaSelAll').onclick=()=>{flat.forEach(o=>sameAtaSelected.add(o.i));render()};
               $('sameAtaClear').onclick=()=>{sameAtaSelected.clear();render()};
@@ -1307,7 +1461,7 @@ function pendingCount(){return approvalItems.filter(x=>x.state==='pending').leng
             function renderMyStatus(){
               const mine=activeSheets().flatMap(name=>db[name].rows.map((r,i)=>({name,r,i,s:db[name]})).filter(x=>getAssigned(x.r,x.s).includes(String(me.employeeId))));
               const cols=[['Capability',x=>sheetLabel(x.name)],['ATA/CMM',x=>x.r[x.s.ataCol]],['Part number',x=>x.r[x.s.partCol]],['STATUS 1',x=>x.r[idx(x.s,'STATUS 1')]],['STATUS 2',x=>x.r[idx(x.s,'STATUS 2')]],['Owner',x=>x.r[idx(x.s,'OWNER')]],['Inspector ID',x=>x.r[idx(x.s,'INSPECTOR ID')]],['Supervisor Comment',x=>x.r[idx(x.s,'SUPERVISOR COMMENT')]]];
-              const filtered=mine.filter(x=>cols.every(([h,get])=>String(get(x)??'').toLowerCase().includes(String(mineFilters[h]||'').toLowerCase())));
+              let filtered=mine.filter(x=>cols.every(([h,get])=>String(get(x)??'').toLowerCase().includes(String(mineFilters[h]||'').toLowerCase())));const mineGetters=Object.fromEntries(cols.map(([h,get])=>[h,get]));filtered=sortItems(filtered,'mine',mineGetters);
               // Count only the signed-in employee's assigned rows, using official STATUS 1 values.
               // These counts intentionally do not include pending or rejected proposals.
               const statusCounts=new Map();
@@ -1321,7 +1475,7 @@ function pendingCount(){return approvalItems.filter(x=>x.state==='pending').leng
               const statusCards=[...statusCounts.values()].sort((a,b)=>b.count-a.count||a.label.localeCompare(b.label));
               const summaryHtml=`<div class="card"><div class="head">My STATUS 1 Summary · ${mine.length} assigned rows</div><div class="body"><div class="metrics" style="grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px">${statusCards.map(x=>`<div class="metric"><small>${esc(x.label)}</small><b>${x.count}</b></div>`).join('')||'<p class="muted">No assigned records</p>'}</div><p class="muted" style="margin:10px 0 0">Official STATUS 1 values only. Pending and rejected status requests are not counted until approved.</p></div></div>`;
               const canSubmit=['viewer','editor','admin'].includes(me.role);
-              $('view').innerHTML=summaryHtml+`<div class="card"><div class="head" style="display:flex;justify-content:space-between;align-items:center"><span>My Assigned Folders · ${filtered.length} of ${mine.length}</span><button class="btn secondary" id="mineExportCsv">Export CSV</button></div>${myRequestsError?`<p class="note">Request history unavailable: ${esc(myRequestsError)}</p>`:''}<div class="scroll"><table><thead><tr>${cols.map(([h])=>`<th>${esc(h)}<br><input class="field mineFilter" data-key="${esc(h)}" placeholder="Filter" value="${esc(mineFilters[h]||'')}" style="width:125px"></th>`).join('')}<th>Latest request decision</th>${canSubmit?'<th>Submit status for approval</th>':''}${canEditAnyCol()?'<th>Action</th>':''}</tr></thead><tbody>${filtered.slice(myPage*50,(myPage+1)*50).map(x=>`<tr>${cols.map(([,get])=>`<td>${esc(get(x))}</td>`).join('')}<td>${['STATUS 1','STATUS 2'].map(f=>{const p=proposalFor(x.name,x.i,f);return p?`<div><b>${esc(f)}</b>: <span class="badge ${p.state==='approved'?'green':p.state==='rejected'?'bad':'warn'}">${esc(p.state)}</span><small> ${esc(p.proposedValue)}</small>${p.state==='approved'&&p.finalValue&&p.finalValue!==p.proposedValue?`<div>Admin changed to: <b>${esc(p.finalValue)}</b></div>`:''}<div class="muted"><small>Submitted: ${esc(fmtTime(p.submittedAt))}</small></div>${p.reviewedBy?`<div>By: ${esc(p.reviewedBy)}</div>`:''}${p.reviewedAt?`<div class="muted"><small>Reviewed: ${esc(fmtTime(p.reviewedAt))}</small></div>`:''}${p.reviewComment?`<div>Reason: ${esc(p.reviewComment)}</div>`:''}</div>`:''}).join('')||'No requests'}</td>${canSubmit?`<td style="min-width:340px;white-space:nowrap"><select class="field proposedField"><option>STATUS 1</option><option>STATUS 2</option></select> <input class="field proposedValue" placeholder="New status" style="width:125px"> <button class="btn" data-propose="${esc(x.name)}:${x.i}">Submit</button></td>`:''}${canEditAnyCol()?`<td><button class="btn secondary" data-mine-edit="${esc(x.name)}:${x.i}">Edit</button></td>`:''}</tr>`).join('')||`<tr><td colspan="${cols.length+(canSubmit?1:0)}">No matching assigned records</td></tr>`}</tbody></table></div><div class="pager"><button class="btn secondary" id="minePrev" ${myPage===0?'disabled':''}>Previous</button> ${filtered.length?myPage*50+1:0}–${Math.min(filtered.length,(myPage+1)*50)} of ${filtered.length} <button class="btn secondary" id="mineNext" ${(myPage+1)*50>=filtered.length?'disabled':''}>Next</button></div></div>`;$('minePrev').onclick=()=>{myPage--;render()};$('mineNext').onclick=()=>{myPage++;render()};$('mineExportCsv').onclick=()=>downloadCsv('my-assigned-folders.csv',cols.map(([h])=>h),filtered.map(x=>cols.map(([,get])=>get(x)??'')));
+              $('view').innerHTML=summaryHtml+`<div class="card"><div class="head" style="display:flex;justify-content:space-between;align-items:center"><span>My Assigned Folders · ${filtered.length} of ${mine.length}</span><button class="btn secondary" id="mineExportCsv">Export CSV</button></div>${myRequestsError?`<p class="note">Request history unavailable: ${esc(myRequestsError)}</p>`:''}<div class="scroll"><table><thead><tr>${cols.map(([h])=>`<th>${thSort('mine',h,h)}<br><input class="field mineFilter" data-key="${esc(h)}" placeholder="Filter" value="${esc(mineFilters[h]||'')}" style="width:125px"></th>`).join('')}<th>Latest request decision</th>${canSubmit?'<th>Submit status for approval</th>':''}${canEditAnyCol()?'<th>Action</th>':''}</tr></thead><tbody>${filtered.slice(myPage*50,(myPage+1)*50).map(x=>`<tr>${cols.map(([,get])=>`<td>${esc(get(x))}</td>`).join('')}<td>${['STATUS 1','STATUS 2'].map(f=>{const p=proposalFor(x.name,x.i,f);return p?`<div><b>${esc(f)}</b>: <span class="badge ${p.state==='approved'?'green':p.state==='rejected'?'bad':'warn'}">${esc(p.state)}</span><small> ${esc(p.proposedValue)}</small>${p.state==='approved'&&p.finalValue&&p.finalValue!==p.proposedValue?`<div>Admin changed to: <b>${esc(p.finalValue)}</b></div>`:''}<div class="muted"><small>Submitted: ${esc(fmtTime(p.submittedAt))}</small></div>${p.reviewedBy?`<div>By: ${esc(p.reviewedBy)}</div>`:''}${p.reviewedAt?`<div class="muted"><small>Reviewed: ${esc(fmtTime(p.reviewedAt))}</small></div>`:''}${p.reviewComment?`<div>Reason: ${esc(p.reviewComment)}</div>`:''}</div>`:''}).join('')||'No requests'}</td>${canSubmit?`<td style="min-width:340px;white-space:nowrap"><select class="field proposedField"><option>STATUS 1</option><option>STATUS 2</option></select> <input class="field proposedValue" placeholder="New status" style="width:125px"> <button class="btn" data-propose="${esc(x.name)}:${x.i}">Submit</button></td>`:''}${canEditAnyCol()?`<td><button class="btn secondary" data-mine-edit="${esc(x.name)}:${x.i}">Edit</button></td>`:''}</tr>`).join('')||`<tr><td colspan="${cols.length+(canSubmit?1:0)}">No matching assigned records</td></tr>`}</tbody></table></div><div class="pager"><button class="btn secondary" id="minePrev" ${myPage===0?'disabled':''}>Previous</button> ${filtered.length?myPage*50+1:0}–${Math.min(filtered.length,(myPage+1)*50)} of ${filtered.length} <button class="btn secondary" id="mineNext" ${(myPage+1)*50>=filtered.length?'disabled':''}>Next</button></div></div>`;$('minePrev').onclick=()=>{myPage--;render()};$('mineNext').onclick=()=>{myPage++;render()};bindTableSorts(()=>{myPage=0;render()});$('mineExportCsv').onclick=()=>downloadCsv('my-assigned-folders.csv',cols.map(([h])=>h),filtered.map(x=>cols.map(([,get])=>get(x)??'')));
               document.querySelectorAll('.mineFilter').forEach(input=>input.oninput=()=>{const key=input.dataset.key,pos=input.selectionStart;mineFilters[key]=input.value;myPage=0;render();const target=[...document.querySelectorAll('.mineFilter')].find(x=>x.dataset.key===key);if(target){target.focus();target.setSelectionRange(pos,pos)}});
               document.querySelectorAll('[data-mine-edit]').forEach(b=>b.onclick=()=>{const [n,i]=b.dataset.mineEdit.split(':');open(n,+i)});
               document.querySelectorAll('[data-propose]').forEach(b=>b.onclick=()=>{const td=b.closest('td'),[name,i]=b.dataset.propose.split(':'),field=td.querySelector('.proposedField').value,value=td.querySelector('.proposedValue').value.trim();if(!value)return showToast('Enter a new status');proposeStatus(name,+i,field,value).catch(e=>showToast(e.message==='Missing or insufficient permissions.'?'Firebase has denied approval submission. Apply the Folder Controller approval rules and test permissions.':e.message))});
@@ -1346,7 +1500,7 @@ function pendingCount(){return approvalItems.filter(x=>x.state==='pending').leng
                     return
                 }
                 if(view==='alerts'){renderDue();return}
-                if(view==='dashboard'){$('view').innerHTML=`<div class="metrics">${dashboardSheets.filter(n=>db[n]).map(n=>m(sheetLabel(n)+' rows',db[n].rows.length)).join('')}</div><div class="grid">${dashboardSheets.filter(n=>db[n]).map(n=>`<div class="card"><div class="head">${esc(sheetLabel(n))} · Status 1 and Status 2</div><div class="body">${statusBars(n)}</div></div>`).join('')}</div>`;document.querySelectorAll('.bar[data-dash-sheet]').forEach(el=>el.onclick=()=>{const n=el.dataset.dashSheet,col=el.dataset.dashCol,val=el.dataset.dashVal;if(me.role!=='admin'&&!(roleVisibility[me.role]||[]).includes(n))return showToast('You do not have access to view '+sheetLabel(n),true);const j=idx(db[n],col);view=n;page=0;search='';filters={};ataFilter='';matchKeyFilter='';sortCol=-1;exactStatusFilter=j>=0?{col:j,label:val}:null;render()});return}
+                if(view==='dashboard'){$('view').innerHTML=`<div class="metrics">${dashboardSheets.filter(n=>db[n]).map(n=>m(sheetLabel(n)+' rows',db[n].rows.length)).join('')}</div><div class="grid">${dashboardSheets.filter(n=>db[n]).map(n=>`<div class="card"><div class="head">${esc(sheetLabel(n))} · Status 1 and Status 2 <small class="muted" style="font-weight:400">(click bar to filter)</small></div><div class="body">${statusBars(n)}</div></div>`).join('')}</div>`;document.querySelectorAll('.bar[data-dash-sheet]').forEach(el=>el.onclick=()=>{const n=el.dataset.dashSheet,col=el.dataset.dashCol,val=el.dataset.dashVal;if(me.role!=='admin'&&!(roleVisibility[me.role]||[]).includes(n))return showToast('You do not have access to view '+sheetLabel(n),true);const j=idx(db[n],col);view=n;page=0;search='';filters={};ataFilter='';matchKeyFilter='';sortCol=-1;exactStatusFilter=j>=0?{col:j,label:val}:null;render()});return}
                 if(view==='approvals'){renderApprovals();return}
                 if(view==='supervisor'){renderSupervisor();return}
                 if(view==='sameata'){renderSameAta();return}
@@ -1371,7 +1525,7 @@ function pendingCount(){return approvalItems.filter(x=>x.state==='pending').leng
                 if(exactStatusFilter){rows=rows.filter(o=>{const v=String(o.r[exactStatusFilter.col]??'').trim()||'(Blank)';return v===exactStatusFilter.label})}
                 if(sortCol>=0&&sortCol<s.headers.length){const colH=s.headers[sortCol],isD=isDateCol(colH);rows.sort((a,b)=>{const va=String(a.r[sortCol]??'').trim(),vb=String(b.r[sortCol]??'').trim();if(!va&&!vb)return 0;if(!va)return 1;if(!vb)return -1;if(isD){const da=date(va),dbv=date(vb);if(da&&dbv)return(da-dbv)*sortDir}const na=Number(va),nb=Number(vb);if(!isNaN(na)&&!isNaN(nb))return(na-nb)*sortDir;return va.localeCompare(vb,undefined,{numeric:true,sensitivity:'base'})*sortDir})}
                 const shown = rows.slice(page * 35, (page + 1) * 35);
-                $('view').innerHTML = `<div class="tools"><input class="field" id="search" placeholder="Search all columns" value="${esc(search)}"><select class="field" id="ataFilter"><option value="">All ATA / CMM references</option>${uniqueAta(name).map(a=>`<option value="${esc(a)}" ${ataFilter===a?'selected':''}>${esc(a)}</option>`).join('')}</select>${matchKeyFilter ? `<button class="btn secondary" id="clearMatchKey">Match Key: ${esc(matchKeyFilter)} ✕</button>` : ''}${exactStatusFilter ? `<button class="btn secondary" id="clearExactStatus">${esc(s.headers[exactStatusFilter.col])}: ${esc(exactStatusFilter.label)} ✕</button>` : ''}<button class="btn secondary" id="exportSheetCsv">Export CSV</button>${me.role === 'admin' ? '<button class="btn" id="add">+ Add row</button>' : ''}</div><div class="card"><div class="head">${esc(sheetLabel(name))} · ${rows.length} records</div><div class="scroll"><table><thead><tr>${s.headers.map( (h, i) => `<th><span class="sortHdr" data-sort="${i}">${esc(h)}${sortCol===i?(sortDir===1?' ▲':' ▼'):''}</span><br><input class="field colfilter" data-i="${i}" placeholder="Filter" value="${esc(filters[i] || '')}"></th>`).join('')}<th>Select</th><th>Action</th></tr></thead><tbody>${shown.map(o => `<tr>${s.headers.map( (h, i) => `<td>${esc(o.r[i])}</td>`).join('')}<td><input type="checkbox" class="rowSelect" ${!canEditAnyCol()||!isAssignedToMe(o.r,s)?'disabled':''} data-row="${o.i}" ${selectedRows.has(o.i)?'checked':''}></td><td>${canEditAnyCol()&&isAssignedToMe(o.r,s) ? `<button class="btn secondary" data-edit="${o.i}">Edit</button>` : ''}</td></tr>`).join('') || '<tr><td>No matching records</td></tr>'}</tbody></table></div><div class="pager">${rows.length ? page * 35 + 1 : 0}–${Math.min(rows.length, (page + 1) * 35)} of ${rows.length} <button class="btn secondary" id="prev" ${page === 0 ? 'disabled' : ''}>‹</button><button class="btn secondary" id="next" ${(page + 1) * 35 >= rows.length ? 'disabled' : ''}>›</button></div></div>`;
+                $('view').innerHTML = `<div class="tools"><input class="field" id="search" placeholder="Search all columns" value="${esc(search)}"><select class="field" id="ataFilter"><option value="">All ATA / CMM references</option>${uniqueAta(name).map(a=>`<option value="${esc(a)}" ${ataFilter===a?'selected':''}>${esc(a)}</option>`).join('')}</select>${matchKeyFilter ? `<button class="btn secondary" id="clearMatchKey">Match Key: ${esc(matchKeyFilter)} ✕</button>` : ''}${exactStatusFilter ? `<button class="btn secondary" id="clearExactStatus">${esc(s.headers[exactStatusFilter.col])}: ${esc(exactStatusFilter.label)} ✕</button>` : ''}<button class="btn secondary" id="exportSheetCsv">Export CSV</button>${me.role === 'admin' ? '<button class="btn" id="add">+ Add row</button>' : ''}</div><div class="card"><div class="head">${esc(sheetLabel(name))} · ${rows.length} records</div><div class="scroll"><table><thead><tr>${s.headers.map( (h, i) => `<th><span class="sortHdr ${sortCol===i?'active':''}" data-sort="${i}">${esc(h)}<span class="sortInd">${sortCol===i?(sortDir===1?'▲':'▼'):'⇅'}</span></span><br><input class="field colfilter" data-i="${i}" placeholder="Filter" value="${esc(filters[i] || '')}"></th>`).join('')}<th>Select</th><th>Action</th></tr></thead><tbody>${shown.map(o => `<tr>${s.headers.map( (h, i) => `<td>${esc(o.r[i])}</td>`).join('')}<td><input type="checkbox" class="rowSelect" ${!canEditAnyCol()||!isAssignedToMe(o.r,s)?'disabled':''} data-row="${o.i}" ${selectedRows.has(o.i)?'checked':''}></td><td>${canEditAnyCol()&&isAssignedToMe(o.r,s) ? `<button class="btn secondary" data-edit="${o.i}">Edit</button>` : ''}</td></tr>`).join('') || '<tr><td>No matching records</td></tr>'}</tbody></table></div><div class="pager">${rows.length ? page * 35 + 1 : 0}–${Math.min(rows.length, (page + 1) * 35)} of ${rows.length} <button class="btn secondary" id="prev" ${page === 0 ? 'disabled' : ''}>‹</button><button class="btn secondary" id="next" ${(page + 1) * 35 >= rows.length ? 'disabled' : ''}>›</button></div></div>`;
                 if(canEditAnyCol()){
                  const barBox=document.createElement('div');barBox.className='card';barBox.innerHTML=`<div class="head">Bulk Actions${me.role==='admin'?' & Assignments':''} · ${selectedRows.size} selected</div><div class="body"><div class="tools"><button class="btn secondary" id="selectVisible">Select visible rows</button><button class="btn secondary" id="clearSelected">Clear selection</button><select class="field" id="bulkColumn">${s.headers.filter(h=>canEditCol(h)).map(h=>`<option>${esc(h)}</option>`).join('')}</select><select class="field" id="bulkMode"><option value="append">Append text</option><option value="prepend">Prepend text</option><option value="replace">Replace field</option><option value="remove">Remove matching text</option><option value="clear">Clear field</option></select><input class="field" id="bulkText" placeholder="Text"><button class="btn" id="applyBulk">Apply to selected</button></div>${me.role==='admin'?`<div class="tools"><select class="field" id="assignId"><option value="">Assign selected rows to employee...</option>${userDirectory.map(u=>`<option value="${esc(u.employeeId)}">${esc(u.employeeId)} · ${esc(u.name)}</option>`).join('')}</select><input class="field" id="manualAssignId" inputmode="numeric" placeholder="Employee ID if not listed"><button class="btn" id="assignRows">Assign selected</button></div>`:''}</div>`;$('view').prepend(barBox);
                  document.querySelectorAll('.rowSelect').forEach(x=>x.onchange=()=>{if(x.checked)selectedRows.add(+x.dataset.row);else selectedRows.delete(+x.dataset.row)});
@@ -1495,7 +1649,7 @@ function pendingCount(){return approvalItems.filter(x=>x.state==='pending').leng
             async function usersView() {
                 try {
                     const v = await withLoading('Loading users...', () => api('users'));
-                    $('view').innerHTML = `<div class="card"><div class="head">👥 User Controller · Employee ID accounts</div><div class="body"><div class="tools"><input class="field" id="uId" inputmode="numeric" placeholder="Employee ID"><input class="field" id="uName" placeholder="Full name"><input class="field" id="uPass" type="password" placeholder="Initial/reset password (12+)"><select class="field" id="uRole"><option>viewer</option><option>editor</option><option>supervisor</option><option>admin</option></select><select class="field" id="uSupervisor"><option value="">No supervisor</option>${v.users.filter(u=>u.role==='supervisor'||u.role==='admin').map(u=>`<option value="${esc(u.employeeId)}">Supervisor: ${esc(u.name)} (${esc(u.employeeId)})</option>`).join('')}</select><label><input id="uActive" type="checkbox" checked> Active</label><button class="btn" id="uSave">Save user</button></div><p class="muted">Password changes are optional. Existing users: leave password blank. Admin password reset requires Firebase Console or trusted Admin SDK on Spark.</p><div class="scroll"><table><tr><th>Employee ID</th><th>Name</th><th>Role</th><th>Supervisor ID</th><th>Active</th><th>Action</th></tr>${v.users.map(u => `<tr><td>${esc(u.employeeId)}</td><td>${esc(u.name)}</td><td>${esc(u.role)}</td><td>${esc(u.supervisorId||'')}</td><td>${u.active ? 'Yes' : 'No'}</td><td><button class="btn secondary" data-user="${esc(u.employeeId)}">Select</button></td></tr>`).join('')}</table></div></div></div>`;
+                    $('view').innerHTML = `<div class="card"><div class="head">👥 User Controller · Employee ID accounts</div><div class="body"><div class="tools"><input class="field" id="uId" inputmode="numeric" placeholder="Employee ID"><input class="field" id="uName" placeholder="Full name"><input class="field" id="uPass" type="password" placeholder="Initial/reset password (12+)"><select class="field" id="uRole"><option>viewer</option><option>editor</option><option>supervisor</option><option>admin</option></select><select class="field" id="uSupervisor"><option value="">No supervisor</option>${v.users.filter(u=>u.role==='supervisor'||u.role==='admin').map(u=>`<option value="${esc(u.employeeId)}">Supervisor: ${esc(u.name)} (${esc(u.employeeId)})</option>`).join('')}</select><label><input id="uActive" type="checkbox" checked> Active</label><button class="btn" id="uSave">Save user</button></div><p class="muted">Password changes are optional. Existing users: leave password blank. Admin password reset requires Firebase Console or trusted Admin SDK on Spark.</p><div class="scroll"><table><tr><th>${thSort('users','id','Employee ID')}</th><th>${thSort('users','name','Name')}</th><th>${thSort('users','role','Role')}</th><th>${thSort('users','sup','Supervisor ID')}</th><th>${thSort('users','active','Active')}</th><th>Action</th></tr>${sortItems(v.users,'users',{id:u=>u.employeeId,name:u.name,role:u.role,sup:u.supervisorId||'',active:u.active?'Yes':'No'}).map(u => `<tr><td>${esc(u.employeeId)}</td><td>${esc(u.name)}</td><td>${esc(u.role)}</td><td>${esc(u.supervisorId||'')}</td><td>${u.active ? 'Yes' : 'No'}</td><td><button class="btn secondary" data-user="${esc(u.employeeId)}">Select</button></td></tr>`).join('')}</table></div></div></div>`;
                     $('uSave').onclick = async () => {
                         try {
                             await withLoading('Saving user...', async () => {
@@ -1515,7 +1669,7 @@ function pendingCount(){return approvalItems.filter(x=>x.state==='pending').leng
                         }
                     }
                     ;
-                    document.querySelectorAll('[data-user]').forEach(b => b.onclick = () => {
+                    bindTableSorts(()=>usersView());document.querySelectorAll('[data-user]').forEach(b => b.onclick = () => {
                         const u = v.users.find(x => x.employeeId === b.dataset.user);
                         $('uId').value = u.employeeId;
                         $('uName').value = u.name;
