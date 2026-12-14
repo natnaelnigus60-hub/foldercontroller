@@ -343,6 +343,27 @@
 .scroll table th:nth-last-child(2):has(+ th:last-child),.scroll table td:nth-last-child(2):has(+ td:last-child){min-width:70px;text-align:center;vertical-align:middle}
 .scroll table button.btn[data-edit],.scroll table button.btn[data-mine],.scroll table button.btn[data-due]{display:inline-flex;align-items:center;justify-content:center;min-width:78px;min-height:36px;padding:8px 14px;white-space:nowrap;word-break:normal;overflow-wrap:normal;line-height:1.25;border-radius:8px}
 .scroll table td:last-child{overflow-wrap:normal;word-break:normal}
+
+/* Light mode: overrides only presentation; no application data or rules changed. */
+html[data-theme="light"]{background:#f2f5fa;color:#17263d;color-scheme:light}
+html[data-theme="light"] body{background:#f2f5fa;color:#17263d}
+html[data-theme="light"] aside,html[data-theme="light"] header{background:#ffffff;border-color:#d6dfeb}
+html[data-theme="light"] .nav{color:#40536e}
+html[data-theme="light"] .nav.active,html[data-theme="light"] .nav:hover{background:#e6f0ff;color:#185abc}
+html[data-theme="light"] .metric,html[data-theme="light"] .card,html[data-theme="light"] .modal,html[data-theme="light"] .login{background:#fff;color:#17263d;border-color:#d6dfeb}
+html[data-theme="light"] .field{background:#fff;color:#17263d;border-color:#bdcadc}
+html[data-theme="light"] .field::placeholder{color:#6c7e94}
+html[data-theme="light"] th{background:#eaf0f8;color:#263a56}
+html[data-theme="light"] td{border-color:#e1e8f1;color:#17263d}
+html[data-theme="light"] tr:hover td{background:#f2f7ff}
+html[data-theme="light"] .muted,html[data-theme="light"] .metric small{color:#586b83}
+html[data-theme="light"] .note{background:#e9f2ff;border-color:#bdd5f6;color:#294b77}
+html[data-theme="light"] .btn.secondary{background:#eaf0f8;color:#263a56;border-color:#b9c9df}
+html[data-theme="light"] .btn.secondary:hover{background:#dbe8f9}
+html[data-theme="light"] .modalfoot,html[data-theme="light"] .head{border-color:#d6dfeb}
+html[data-theme="light"] .track{background:#e2eaf5}
+html[data-theme="light"] .modalbg{background:#0b193b99}
+#themeToggle{white-space:nowrap;min-width:100px}
 </style>
     </head>
     <body>
@@ -364,6 +385,7 @@
                 <button class="nav" data-view="alerts">⚠ Expiry alerts</button>
                 <button class="nav" data-view="followups">◷ Follow-up tracker</button>
                 <button class="nav" data-view="mine">▣ My Assigned Rows</button>
+                <button class="nav adminonly" data-view="approvals">✓ Status Approvals</button>
                 <button class="nav adminonly" data-view="users">♙ User controller</button>
                 <button class="nav adminonly" data-view="settings">⚙ Admin settings</button>
                 <button class="nav" data-view="password">🔑 Change password</button>
@@ -375,7 +397,7 @@
                     <h2 id="title">Dashboard</h2>
                     <div>
                         <span class="muted" id="identity"></span>
-                        <button class="btn secondary" id="refresh">Refresh</button>
+                        <button type="button" class="btn secondary" id="themeToggle" aria-label="Switch color theme">☀ Light</button> <button class="btn secondary" id="refresh">Refresh</button>
                         <button class="btn secondary" id="logout">Log out</button>
                     </div>
                 </header>
@@ -692,6 +714,7 @@
                 try{const d=await getDoc(doc(firestore,'folderController_settings','dashboard'));if(d.exists()&&Array.isArray(d.data().sheets))dashboardSheets=d.data().sheets}catch(e){}
                 try{const a=await getDoc(doc(firestore,'folderController_settings','alerts'));if(a.exists()&&Number.isInteger(a.data().days))alertDays=a.data().days}catch(e){}
                 if(me.role==='admin'){directory().then(()=>{if(db[view])render()}).catch(()=>{})}
+                await refreshApprovals().catch(e=>console.warn('Approval queue:',e));
                 nav();
                 render();
                 popupDue()
@@ -771,6 +794,13 @@
             function dueEvents(){const events=[];for(const name of activeSheets()){const sheet=db[name];sheet.rows.forEach((r,i)=>{for(const [label,col,y] of TRACKED){const j=idx(sheet,col);if(j<0||!r[j])continue;const due=plus(r[j],y??years),days=diff(due);if(days!==null&&days<=alertDays)events.push({name,i,r,sheet,label,days,due:due.toISOString().slice(0,10)})}})}return events.sort((a,b)=>a.days-b.days)}
             function renderDue(){let all=dueEvents(),q=(mineFilters.dueSearch||'').toLowerCase();if(q)all=all.filter(o=>[o.name,o.label,o.due,...o.r].join(' ').toLowerCase().includes(q));const shown=all.slice(page*50,(page+1)*50);$('view').innerHTML=`<div class="metrics">${m('Due / expired',all.length)}${m('Overdue',all.filter(o=>o.days<0).length)}${m('Threshold (days)',alertDays)}</div><div class="tools"><input class="field" id="dueSearch" placeholder="Search due records" value="${esc(mineFilters.dueSearch||'')}"><button class="btn secondary" id="enableNotify">Enable browser notifications</button></div><div class="card"><div class="head">${view==='alerts'?'Expiry Alerts':'Expiry Follow-ups'} · ${all.length} date events</div><div class="scroll"><table><thead><tr><th>Sheet</th><th>ATA / CMM</th><th>Part number</th><th>Date type</th><th>Expiry</th><th>Remaining</th><th>Action</th></tr></thead><tbody>${shown.map(o=>`<tr><td>${esc(o.name)}</td><td>${esc(o.r[o.sheet.ataCol])}</td><td>${esc(o.r[o.sheet.partCol])}</td><td>${esc(o.label)}</td><td>${esc(o.due)}</td><td style="color:${o.days<0?'#fb7185':'#fbbf24'}">${o.days<0?Math.abs(o.days)+' days overdue':o.days+' days left'}</td><td><button class="btn secondary" data-due="${esc(o.name)}:${o.i}">View</button></td></tr>`).join('')||'<tr><td colspan="7">No dates within threshold</td></tr>'}</tbody></table></div><div class="pager"><button class="btn secondary" id="duePrev" ${page===0?'disabled':''}>Previous</button> ${all.length?page*50+1:0}–${Math.min(all.length,(page+1)*50)} of ${all.length} <button class="btn secondary" id="dueNext" ${(page+1)*50>=all.length?'disabled':''}>Next</button></div></div>`;$('dueSearch').oninput=e=>{mineFilters.dueSearch=e.target.value;page=0;render();$('dueSearch').focus()};$('duePrev').onclick=()=>{page--;render()};$('dueNext').onclick=()=>{page++;render()};document.querySelectorAll('[data-due]').forEach(b=>b.onclick=()=>{const [n,i]=b.dataset.due.split(':');view=n;page=Math.floor(+i/35);render()});$('enableNotify').onclick=async()=>{if(!('Notification'in window))return alert('Browser notifications unavailable');const permission=await Notification.requestPermission();if(permission==='granted')popupDue(true)}}
             let lastNotice='';function popupDue(force=false){if(!db.FAA)return;const all=dueEvents();if(!all.length)return;const overdue=all.filter(x=>x.days<0).length,key=new Date().toDateString()+'|'+all.length+'|'+overdue;if(!force&&key===lastNotice)return;lastNotice=key;document.getElementById('expiryToast')?.remove();const box=document.createElement('div');box.id='expiryToast';box.style.cssText='position:fixed;bottom:18px;right:18px;z-index:99;background:#172d4c;color:white;border:1px solid #60a5fa;border-radius:10px;padding:17px;max-width:360px;box-shadow:0 8px 25px #0008';box.innerHTML=`<strong>Expiry notification</strong><p>${all.length} dates are due within ${alertDays} days or expired; ${overdue} overdue.</p><button class="btn" id="seeDue">Review</button> <button class="btn secondary" id="closeDue">Dismiss</button>`;document.body.appendChild(box);$('seeDue').onclick=()=>{box.remove();view='alerts';page=0;render()};$('closeDue').onclick=()=>box.remove();if('Notification'in window&&Notification.permission==='granted'&&document.visibilityState==='visible')new Notification('Folder Controller',{body:`${all.length} due/expired events, ${overdue} overdue`})}
+            const approvalCollection=()=>collection(firestore,'folderController_statusApprovals');
+            async function refreshApprovals(){const snapshot=await getDocs(approvalCollection());approvalItems=snapshot.docs.map(d=>({id:d.id,...d.data()}));}
+            function pendingCount(){return approvalItems.filter(x=>x.state==='pending').length}
+            async function proposeStatus(name,i,field,value){const sheet=db[name],row=sheet.rows[i];if(!getAssigned(row,sheet).includes(String(me.employeeId)))throw Error('This row is not assigned to your Employee ID');if(!['STATUS 1','STATUS 2'].includes(field))throw Error('Invalid status field');const key=matchOf(row,sheet);if(!key)throw Error('Missing ATA/part match key');await setDoc(doc(approvalCollection()),{sheet:name,rowIndex:i,matchKey:key,field,proposedValue:value,previousValue:row[idx(sheet,field)]??'',employeeId:String(me.employeeId),submittedAt:new Date().toISOString(),state:'pending'});await refreshApprovals();alert('Submitted for administrator approval. Dashboard remains unchanged.');}
+            async function reviewProposal(item,approve){if(me.role!=='admin')throw Error('Admin only');if(item.state!=='pending')throw Error('Already reviewed');const ref=doc(approvalCollection(),item.id);if(approve){const sheetRefObj=sheetRef(item.sheet),snap=await getDoc(sheetRefObj);if(!snap.exists())throw Error('Sheet missing');const sh=unpackSheet(snap.data());const row=sh.rows[item.rowIndex];if(!row||matchOf(row,sh)!==item.matchKey)throw Error('Row moved or changed. Review manually');const j=idx(sh,item.field);if(j<0)throw Error('Status column missing');if(String(row[j]??'')!==String(item.previousValue??''))throw Error('Status changed since submission; reject and request resubmission');row[j]=item.proposedValue;await saveWhole(item.sheet,sh)}await setDoc(ref,{state:approve?'approved':'rejected',reviewedBy:String(me.employeeId),reviewedAt:new Date().toISOString()},{merge:true});await load();view='approvals';render()}
+            function renderApprovals(){const pending=approvalItems.filter(x=>x.state==='pending');$('view').innerHTML=`<div class="card"><div class="head">Pending Status Approvals · ${pending.length}</div><div class="scroll"><table><thead><tr><th>Sheet</th><th>Match key</th><th>Employee ID</th><th>Field</th><th>Previous</th><th>Requested</th><th>Action</th></tr></thead><tbody>${pending.map(x=>`<tr><td>${esc(x.sheet)}</td><td>${esc(x.matchKey)}</td><td>${esc(x.employeeId)}</td><td>${esc(x.field)}</td><td>${esc(x.previousValue)}</td><td>${esc(x.proposedValue)}</td><td><button class="btn" data-approve="${esc(x.id)}">Approve</button> <button class="btn red" data-reject="${esc(x.id)}">Reject</button></td></tr>`).join('')||'<tr><td colspan="7">No pending approvals</td></tr>'}</tbody></table></div></div>`;document.querySelectorAll('[data-approve]').forEach(b=>b.onclick=()=>{const x=approvalItems.find(x=>x.id===b.dataset.approve);if(confirm('Approve this status update?'))reviewProposal(x,true).catch(e=>alert(e.message))});document.querySelectorAll('[data-reject]').forEach(b=>b.onclick=()=>{const x=approvalItems.find(x=>x.id===b.dataset.reject);if(confirm('Reject this status update?'))reviewProposal(x,false).catch(e=>alert(e.message))})}
+            function renderMyStatus(){const mine=activeSheets().flatMap(name=>db[name].rows.map((r,i)=>({name,r,i,s:db[name]})).filter(x=>getAssigned(x.r,x.s).includes(String(me.employeeId))));$('view').innerHTML=`<div class="card"><div class="head">My Assigned Rows · ${mine.length}</div><div class="scroll"><table><thead><tr><th>Sheet</th><th>ATA/CMM</th><th>Part number</th><th>Status 1</th><th>Status 2</th><th>Update status</th></tr></thead><tbody>${mine.map(x=>`<tr><td>${esc(x.name)}</td><td>${esc(x.r[x.s.ataCol])}</td><td>${esc(x.r[x.s.partCol])}</td><td>${esc(x.r[idx(x.s,'STATUS 1')])}</td><td>${esc(x.r[idx(x.s,'STATUS 2')])}</td><td><select class="field proposedField"><option>STATUS 1</option><option>STATUS 2</option></select> <input class="field proposedValue" placeholder="New status" style="width:140px"> <button class="btn" data-propose="${esc(x.name)}:${x.i}">Submit</button></td></tr>`).join('')}</tbody></table></div></div>`;document.querySelectorAll('[data-propose]').forEach(b=>b.onclick=()=>{const td=b.closest('td'),[n,i]=b.dataset.propose.split(':');const field=td.querySelector('.proposedField').value,value=td.querySelector('.proposedValue').value.trim();if(!value)return alert('Enter a status');proposeStatus(n,+i,field,value).catch(e=>alert(e.message))})}
             function statusBars(name){const s=db[name];return ['STATUS 1','STATUS 2'].map(field=>{const i=idx(s,field);if(i<0)return '';const counts={};for(const r of s.rows){const v=String(r[i]??'').trim()||'(Blank)';counts[v]=(counts[v]||0)+1}return `<h3>${esc(name)} · ${field}</h3>${Object.entries(counts).sort((a,b)=>b[1]-a[1]).map(([v,n])=>bar(v,n,s.rows.length)).join('')}`}).join('')}
             async function newSettings(){
              const opts=activeSheets().map(n=>`<option>${esc(n)}</option>`).join('');
@@ -785,7 +815,7 @@
              $('setYears').onclick=async()=>{try{await api('settings',{years:+$('years').value});await load();view='settings';render()}catch(e){alert(e.message)}};
             }
             function render() {
-                if (!db[view] && !['dashboard', 'alerts', 'followups', 'settings', 'users', 'password', 'mine'].includes(view))
+                if (!db[view] && !['dashboard', 'alerts', 'followups', 'settings', 'users', 'password', 'mine', 'approvals'].includes(view))
                     view = 'dashboard';
                 $('title').textContent = view;
                 document.querySelectorAll('.nav').forEach(b => b.classList.toggle('active', b.dataset.view === view));
@@ -803,7 +833,9 @@
                 }
                 if(view==='alerts'||view==='followups'){renderDue();return}
                 if(view==='dashboard'){$('view').innerHTML=`<div class="metrics">${dashboardSheets.filter(n=>db[n]).map(n=>m(n+' rows',db[n].rows.length)).join('')}</div><div class="grid">${dashboardSheets.filter(n=>db[n]).map(n=>`<div class="card"><div class="head">${esc(n)} · Status 1 and Status 2</div><div class="body">${statusBars(n)}</div></div>`).join('')}</div>`;return}
-                if(view==='mine'){
+                if(view==='approvals'){renderApprovals();return}
+                if(view==='mine'){renderMyStatus();return}
+                if(false){
                  const mine=activeSheets().flatMap(name=>db[name].rows.map((r,i)=>({name,r,i,s:db[name]})).filter(x=>getAssigned(x.r,x.s).includes(String(me.employeeId))));
                  const cols=[['Sheet',x=>x.name],['ATA/CMM',x=>x.r[x.s.ataCol]],['Part',x=>x.r[x.s.partCol]],['Status 1',x=>x.r[idx(x.s,'STATUS 1')]],['Status 2',x=>x.r[idx(x.s,'STATUS 2')]],['Owner',x=>x.r[idx(x.s,'OWNER')]],['Inspector ID',x=>x.r[idx(x.s,'INSPECTOR ID')]]];
                  const filtered=mine.filter(x=>cols.every(([h,get])=>String(get(x)??'').toLowerCase().includes(String(mineFilters[h]||'').toLowerCase())));
@@ -830,8 +862,8 @@
                 rows = rows.filter(o => Object.entries(filters).every( ([i,v]) => String(o.r[i] ?? '').toLowerCase().includes(v.toLowerCase())));
                 if(ataFilter)rows=rows.filter(o=>ataOf(o.r,s)===ataFilter);
                 const shown = rows.slice(page * 35, (page + 1) * 35);
-                $('view').innerHTML = `<div class="tools"><input class="field" id="search" placeholder="Search all columns" value="${esc(search)}"><select class="field" id="ataFilter"><option value="">All ATA / CMM references</option>${uniqueAta(name).map(a=>`<option value="${esc(a)}" ${ataFilter===a?'selected':''}>${esc(a)}</option>`).join('')}</select>${me.role !== 'viewer' ? '<button class="btn" id="add">+ Add row</button>' : ''}</div><div class="card"><div class="head">${esc(name)} · ${rows.length} records</div><div class="scroll"><table><thead><tr>${s.headers.map( (h, i) => `<th>${esc(h)}<br><input class="field colfilter" data-i="${i}" placeholder="Filter" value="${esc(filters[i] || '')}"></th>`).join('')}<th>Select</th><th>Action</th></tr></thead><tbody>${shown.map(o => `<tr>${s.headers.map( (h, i) => `<td>${esc(o.r[i])}</td>`).join('')}<td><input type="checkbox" class="rowSelect" data-row="${o.i}" ${selectedRows.has(o.i)?'checked':''}></td><td>${me.role !== 'viewer' ? `<button class="btn secondary" data-edit="${o.i}">Edit</button>` : ''}</td></tr>`).join('') || '<tr><td>No matching records</td></tr>'}</tbody></table></div><div class="pager">${rows.length ? page * 35 + 1 : 0}–${Math.min(rows.length, (page + 1) * 35)} of ${rows.length} <button class="btn secondary" id="prev" ${page === 0 ? 'disabled' : ''}>‹</button><button class="btn secondary" id="next" ${(page + 1) * 35 >= rows.length ? 'disabled' : ''}>›</button></div></div>`;
-                if(me.role!=='viewer'){
+                $('view').innerHTML = `<div class="tools"><input class="field" id="search" placeholder="Search all columns" value="${esc(search)}"><select class="field" id="ataFilter"><option value="">All ATA / CMM references</option>${uniqueAta(name).map(a=>`<option value="${esc(a)}" ${ataFilter===a?'selected':''}>${esc(a)}</option>`).join('')}</select>${me.role === 'admin' ? '<button class="btn" id="add">+ Add row</button>' : ''}</div><div class="card"><div class="head">${esc(name)} · ${rows.length} records</div><div class="scroll"><table><thead><tr>${s.headers.map( (h, i) => `<th>${esc(h)}<br><input class="field colfilter" data-i="${i}" placeholder="Filter" value="${esc(filters[i] || '')}"></th>`).join('')}<th>Select</th><th>Action</th></tr></thead><tbody>${shown.map(o => `<tr>${s.headers.map( (h, i) => `<td>${esc(o.r[i])}</td>`).join('')}<td><input type="checkbox" class="rowSelect" ${me.role!=='admin'?'disabled':''} data-row="${o.i}" ${selectedRows.has(o.i)?'checked':''}></td><td>${me.role === 'admin' ? `<button class="btn secondary" data-edit="${o.i}">Edit</button>` : ''}</td></tr>`).join('') || '<tr><td>No matching records</td></tr>'}</tbody></table></div><div class="pager">${rows.length ? page * 35 + 1 : 0}–${Math.min(rows.length, (page + 1) * 35)} of ${rows.length} <button class="btn secondary" id="prev" ${page === 0 ? 'disabled' : ''}>‹</button><button class="btn secondary" id="next" ${(page + 1) * 35 >= rows.length ? 'disabled' : ''}>›</button></div></div>`;
+                if(me.role==='admin'){
                  const barBox=document.createElement('div');barBox.className='card';barBox.innerHTML=`<div class="head">Bulk Actions & Assignments · ${selectedRows.size} selected</div><div class="body"><div class="tools"><button class="btn secondary" id="selectVisible">Select visible rows</button><button class="btn secondary" id="clearSelected">Clear selection</button><select class="field" id="bulkColumn">${s.headers.filter(h=>!COUNT_FIELD(h)).map(h=>`<option>${esc(h)}</option>`).join('')}</select><select class="field" id="bulkMode"><option value="append">Append text</option><option value="prepend">Prepend text</option><option value="replace">Replace field</option><option value="remove">Remove matching text</option><option value="clear">Clear field</option></select><input class="field" id="bulkText" placeholder="Text"><button class="btn" id="applyBulk">Apply to selected</button></div><div class="tools"><select class="field" id="assignId"><option value="">Assign selected rows to employee...</option>${userDirectory.map(u=>`<option value="${esc(u.employeeId)}">${esc(u.employeeId)} · ${esc(u.name)}</option>`).join('')}</select><input class="field" id="manualAssignId" inputmode="numeric" placeholder="Employee ID if not listed"><button class="btn" id="assignRows">Assign selected</button></div></div>`;$('view').prepend(barBox);
                  document.querySelectorAll('.rowSelect').forEach(x=>x.onchange=()=>{if(x.checked)selectedRows.add(+x.dataset.row);else selectedRows.delete(+x.dataset.row)});
                  $('selectVisible').onclick=()=>{shown.forEach(o=>selectedRows.add(o.i));render()};$('clearSelected').onclick=()=>{selectedRows.clear();render()};
@@ -871,7 +903,7 @@
                 if ($('add'))
                     $('add').onclick = () => open(name, -1)
             }
-            function open(name, i) {
+            function open(name, i) {if(me.role!=='admin')return alert('Only administrators can edit sheet records. Use My Assigned Rows to submit status changes.');
                 edit = {
                     name,
                     i
@@ -887,7 +919,7 @@
                 edit = null;
                 $('modalbg').classList.remove('show')
             }
-            async function saveEdit() {
+            async function saveEdit() {if(me.role!=='admin')return alert('Admin only');
                 if (!edit)
                     return;
                 const {name, i} = edit
@@ -910,7 +942,7 @@
                     alert(e.message)
                 }
             }
-            async function deleteEdit() {
+            async function deleteEdit() {if(me.role!=='admin')return alert('Admin only');
                 if (!edit || edit.i < 0 || !confirm('Delete this row?'))
                     return;
                 try {
@@ -1001,7 +1033,7 @@
                 }
             }
             ;
-            $('refresh').onclick = () => load().catch(e => alert(e.message));
+            const themeKey='folderControllerTheme';function applyTheme(theme){document.documentElement.dataset.theme=theme;const btn=$('themeToggle');if(btn){btn.textContent=theme==='light'?'☾ Dark':'☀ Light';btn.setAttribute('aria-label',theme==='light'?'Switch to dark appearance':'Switch to light appearance')}}try{applyTheme(localStorage.getItem(themeKey)==='light'?'light':'dark')}catch(e){applyTheme('dark')};$('themeToggle').onclick=()=>{const next=document.documentElement.dataset.theme==='light'?'dark':'light';applyTheme(next);try{localStorage.setItem(themeKey,next)}catch(e){}};$('refresh').onclick = () => load().catch(e => alert(e.message));
             $('logout').onclick = async () => {
                 await signOut(auth);
                 me = null;
