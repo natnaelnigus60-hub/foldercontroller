@@ -640,6 +640,7 @@ html[data-theme="light"] .confirmbox{background:#fff;color:#17263d;border-color:
                 '\'': '&#39;'
             }[c]))
               , idx = (s, n) => s.headers.findIndex(h => String(h).toUpperCase().replace(/[^A-Z0-9]/g, '') === n.toUpperCase().replace(/[^A-Z0-9]/g, ''));
+            const foundIdx = s => { const a = idx(s, 'FOUND ON CAPABILITIES'); return a >= 0 ? a : idx(s, 'FOUND ON SHEETS'); };
             const sheetLabel = n => n === 'FILL SHEET' ? 'Fill All' : n;
             const viewTitle = v => v === 'mine' ? 'Mine' : v === 'supervisor' ? 'Supervisor Panel' : sheetLabel(v);
             const fmtTime = iso => { if (!iso) return '—'; const d = new Date(iso); return isNaN(d) ? String(iso) : d.toLocaleString([], { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }); };
@@ -768,7 +769,8 @@ html[data-theme="light"] .confirmbox{background:#fff;color:#17263d;border-color:
                     const setting = await getDoc(doc(firestore, 'folderController_settings', 'global'));
                     return {
                         sheets,
-                        years: setting.exists() ? setting.data().years || 1 : 1
+                        years: setting.exists() ? setting.data().years || 1 : 1,
+                        showFillAll: setting.exists() ? setting.data().showFillAll === true : false
                     };
                 }
                 if (path === 'users') {
@@ -875,45 +877,44 @@ html[data-theme="light"] .confirmbox{background:#fff;color:#17263d;border-color:
                             sh.rows.push(row);
                         else
                             sh.rows[i] = row;
-                        if (name === 'FILL SHEET') {
-                            const norm = v => String(v ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-                            const key = (a, p) => {
-                                a = norm(a);
-                                p = norm(p);
-                                return a && p.length >= 5 ? a + '|' + p.slice(0, 5) : ''
-                            }
-                            ;
-                            const k = key(row[sh.ataCol], row[sh.partCol]);
-                            if (k) {
-                                const batch = writeBatch(firestore);
-                                batch.set(ref, packSheet(sh));
-                                for (const targetName of ['FAA', 'ECAA', 'EASA', 'GACA']) {
-                                    const tr = sheetRef(targetName)
-                                      , ts = await getDoc(tr);
-                                    if (!ts.exists())
+                        const norm = v => String(v ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+                        const key = (a, p) => {
+                            a = norm(a);
+                            p = norm(p);
+                            return a && p.length >= 5 ? a + '|' + p.slice(0, 5) : ''
+                        };
+                        const k = key(row[sh.ataCol], row[sh.partCol]);
+                        if (k) {
+                            const syncFields = ['NOTE', 'STATUS 1', 'STATUS 2', 'AIRCRAFT TYPE', 'OWNER', 'COMPETENCY DATE FOR ID 19910', 'COMPETENCY DATE FOR ID 29582'].filter(f => admin || allowedCols.includes(f));
+                            const batch = writeBatch(firestore);
+                            batch.set(ref, packSheet(sh));
+                            for (const targetName of ['FAA', 'ECAA', 'EASA', 'GACA', 'FILL SHEET']) {
+                                if (targetName === name) continue;
+                                const tr = sheetRef(targetName)
+                                  , ts = await getDoc(tr);
+                                if (!ts.exists())
+                                    continue;
+                                const t = unpackSheet(ts.data());
+                                let changed = false;
+                                for (const r of t.rows) {
+                                    if (key(r[t.ataCol], r[t.partCol]) !== k)
                                         continue;
-                                    const t = unpackSheet(ts.data());
-                                    let changed = false;
-                                    for (const r of t.rows) {
-                                        if (key(r[t.ataCol], r[t.partCol]) !== k)
-                                            continue;
-                                        for (const field of ['NOTE', 'STATUS 1', 'STATUS 2', 'AIRCRAFT TYPE', 'OWNER', 'COMPETENCY DATE FOR ID 19910', 'COMPETENCY DATE FOR ID 29582']) {
-                                            const a = sh.headers.indexOf(field)
-                                              , z = t.headers.indexOf(field);
-                                            if (a >= 0 && z >= 0) {
-                                                r[z] = row[a];
-                                                changed = true
-                                            }
+                                    for (const field of syncFields) {
+                                        const a = idx(sh, field)
+                                          , z = idx(t, field);
+                                        if (a >= 0 && z >= 0) {
+                                            r[z] = row[a];
+                                            changed = true
                                         }
                                     }
-                                    if (changed)
-                                        batch.set(tr, packSheet(t));
                                 }
-                                await batch.commit();
-                                return {
-                                    ok: true
-                                };
+                                if (changed)
+                                    batch.set(tr, packSheet(t));
                             }
+                            await batch.commit();
+                            return {
+                                ok: true
+                            };
                         }
                     }
                     await setDoc(ref, packSheet(sh));
@@ -924,12 +925,16 @@ html[data-theme="light"] .confirmbox{background:#fff;color:#17263d;border-color:
                 if (path === 'settings') {
                     if (!admin)
                         throw Error('Admin only');
-                    const y = Number(b.years);
-                    if (!Number.isInteger(y) || y < 1 || y > 20)
-                        throw Error('Invalid years');
-                    await setDoc(doc(firestore, 'folderController_settings', 'global'), {
-                        years: y
-                    });
+                    const patch = {};
+                    if (b.years !== undefined) {
+                        const y = Number(b.years);
+                        if (!Number.isInteger(y) || y < 1 || y > 20)
+                            throw Error('Invalid years');
+                        patch.years = y;
+                    }
+                    if (b.showFillAll !== undefined)
+                        patch.showFillAll = b.showFillAll === true;
+                    await setDoc(doc(firestore, 'folderController_settings', 'global'), patch, { merge: true });
                     return {
                         ok: true
                     };
@@ -1015,6 +1020,12 @@ html[data-theme="light"] .confirmbox{background:#fff;color:#17263d;border-color:
                     if (a >= 0 && b >= 0)
                         r[b] = diff(plusDuration(r[a], cfg.duration, cfg.unit || 'years')) ?? '';
                 }
+                const fIdx = foundIdx(s);
+                if (fIdx >= 0) {
+                    const mk = matchOf(r, s);
+                    if (mk && foundOnMap.has(mk))
+                        r[fIdx] = foundOnMap.get(mk).join(', ');
+                }
             }
             async function load() {
                 me = await api('me');
@@ -1026,6 +1037,19 @@ html[data-theme="light"] .confirmbox{background:#fff;color:#17263d;border-color:
                 const state = await api('state');
                 db = state.sheets;
                 years = state.years;
+                showFillAll = state.showFillAll === true;
+                foundOnMap = new Map();
+                for (const cap of ['FAA', 'ECAA', 'EASA', 'GACA']) {
+                    const sh = db[cap];
+                    if (!sh) continue;
+                    for (const r of sh.rows) {
+                        const mk = matchOf(r, sh);
+                        if (!mk) continue;
+                        if (!foundOnMap.has(mk)) foundOnMap.set(mk, []);
+                        const list = foundOnMap.get(mk);
+                        if (!list.includes(cap)) list.push(cap);
+                    }
+                }
                 try{const cc=await getDoc(doc(firestore,'folderController_settings','columnConfig'));if(cc.exists()&&cc.data().columns)columnConfig=cc.data().columns}catch(e){}
                 for (const s of Object.values(db))
                     s.rows.forEach(r => compute(s, r));
@@ -1042,7 +1066,7 @@ html[data-theme="light"] .confirmbox{background:#fff;color:#17263d;border-color:
                 popupDue();notifyDecisions();notifyAdminDecisions();notifySupervisorComments()
             }
             function nav() {
-                $('sheetNav').innerHTML = Object.keys(db).filter(n => n !== '__archive').map(n => `<button class="nav" data-view="${esc(n)}">▤ ${esc(sheetLabel(n))} (${db[n].rows.length})</button>`).join('');
+                $('sheetNav').innerHTML = Object.keys(db).filter(n => n !== '__archive' && (n !== 'FILL SHEET' || showFillAll)).map(n => `<button class="nav" data-view="${esc(n)}">▤ ${esc(sheetLabel(n))} (${db[n].rows.length})</button>`).join('');
                 const pCnt = pendingCount();
                 const appBtn = document.querySelector('.nav[data-view="approvals"]');
                 if (appBtn) appBtn.innerHTML = '✓ Status Approvals' + (me?.role === 'admin' && pCnt > 0 ? ` <span class="badge warn">${pCnt}</span>` : '');
@@ -1074,11 +1098,12 @@ html[data-theme="light"] .confirmbox{background:#fff;color:#17263d;border-color:
 
             const REQUIRED_COLUMNS = ['SELF EVALUATION DATE','SELF EVALUATION COUNTDOWN (2 YR)','INSPECTOR PROFICIENCY DATE DD/MM/YY','INSPECTOR PROFICIENCY COUNTDOWN (1 YR)','INSPECTOR ID','COMPETENCY DATE FOR ID 19910','COMPETENCY DATE FOR ID 19910 COUNT DOWN','COMPETENCY DATE FOR ID 29582','COMPETENCY DATE FOR ID 29582 COUNT DOWN'];
             const SHEETS=['FAA','ECAA','EASA','GACA','FILL SHEET'];
+            let showFillAll=false,foundOnMap=new Map();
             let columnConfig={};
 const COUNT_FIELD=h=>/COUNT\s*DOWN/i.test(h)||Object.values(columnConfig).some(c=>c&&c.countdownCol===h);
 const isDateCol=h=>{const c=columnConfig[h];if(c&&c.type)return c.type==='date';return /DATE/i.test(h)&&!COUNT_FIELD(h)};
             let roleVisibility={viewer:['dashboard','alerts','mine','FAA','ECAA','EASA','GACA','FILL SHEET'],editor:['dashboard','alerts','mine','FAA','ECAA','EASA','GACA','FILL SHEET'],supervisor:['dashboard','alerts','mine','supervisor','FAA','ECAA','EASA','GACA','FILL SHEET']};let roleColumnAccess={viewer:[],editor:[],supervisor:[]};let supFilterUser='',supSearch='',supPage=0,appHistPage=0,sameAtaSheet='FILL SHEET',sameAtaSelected=new Set();const allowedColsForMe=()=>me?.role==='admin'?null:(roleColumnAccess[me?.role]||[]);const canEditAnyCol=()=>me?.role==='admin'||(allowedColsForMe()?.length>0);const canEditCol=h=>me?.role==='admin'?!COUNT_FIELD(h):(allowedColsForMe()||[]).includes(h);const isAssignedToMe=(r,s)=>me?.role==='admin'||getAssigned(r,s).includes(String(me?.employeeId||''));let dashboardSheets=['FAA'],selectedRows=new Set(),userDirectory=[],alertDays=90,mineFilters={},approvalItems=[],approvalError='',myRequests=[],myRequestsError='';
-            const activeSheets=()=>SHEETS.filter(n=>db[n]);
+            const activeSheets=()=>SHEETS.filter(n=>db[n]&&(n!=='FILL SHEET'||showFillAll));
             function ensureColumns(s){let changed=false;for(const h of REQUIRED_COLUMNS){if(idx(s,h)<0){s.headers.push(h);s.rows.forEach(r=>r.push(''));changed=true}}for(const r of s.rows)while(r.length<s.headers.length)r.push('');return changed}
             async function saveWhole(name,s){await setDoc(sheetRef(name),packSheet(s))}
             async function migrateColumns(){if(me.role!=='admin')throw Error('Admin only');if(!await askConfirm('Add missing tracking columns to all five capabilities? Existing values will be preserved.'))return;await withLoading('Adding tracking columns...',async()=>{for(const name of activeSheets()){const s=db[name];if(ensureColumns(s))await saveWhole(name,s)}showToast('Tracking columns added.');await load();view='settings';render()})}
@@ -1100,28 +1125,32 @@ const isDateCol=h=>{const c=columnConfig[h];if(c&&c.type)return c.type==='date';
     if(me.role!=='admin'){s.headers.forEach((h,j)=>{if(allowed.includes(h)&&j<row.length)clean[j]=row[j]})}
     s.headers.forEach((h,j)=>{if(COUNT_FIELD(h)&&(me.role==='admin'||!allowed.includes(h)))clean[j]=''});
     s.rows[i]=clean;
-    if(name==='FILL SHEET'){const k=keyOf(s,clean);if(k)updatedKeys.set(k,clean)}
+    const k=keyOf(s,clean);if(k)updatedKeys.set(k,clean);
   }
-  if(name==='FILL SHEET'&&updatedKeys.size){
-    const batch=writeBatch(firestore);
-    batch.set(sheetRef(name),packSheet(s));
-    for(const targetName of ['FAA','ECAA','EASA','GACA']){
-      const tr=sheetRef(targetName),ts=await getDoc(tr);
-      if(!ts.exists())continue;
-      const t=unpackSheet(ts.data());
-      let changed=false;
-      for(const r of t.rows){
-        const srcRow=updatedKeys.get(keyOf(t,r));
-        if(!srcRow)continue;
-        for(const field of syncFields){
-          const a=idx(s,field),z=idx(t,field);
-          if(a>=0&&z>=0){r[z]=srcRow[a];changed=true}
+  if(updatedKeys.size){
+    const activeSyncFields=me.role==='admin'?syncFields:syncFields.filter(f=>allowed.includes(f));
+    if(activeSyncFields.length){
+      const batch=writeBatch(firestore);
+      batch.set(sheetRef(name),packSheet(s));
+      for(const targetName of ['FAA','ECAA','EASA','GACA','FILL SHEET']){
+        if(targetName===name)continue;
+        const tr=sheetRef(targetName),ts=await getDoc(tr);
+        if(!ts.exists())continue;
+        const t=unpackSheet(ts.data());
+        let changed=false;
+        for(const r of t.rows){
+          const srcRow=updatedKeys.get(keyOf(t,r));
+          if(!srcRow)continue;
+          for(const field of activeSyncFields){
+            const a=idx(s,field),z=idx(t,field);
+            if(a>=0&&z>=0){r[z]=srcRow[a];changed=true}
+          }
         }
+        if(changed)batch.set(tr,packSheet(t));
       }
-      if(changed)batch.set(tr,packSheet(t));
+      await batch.commit();
+      return;
     }
-    await batch.commit();
-    return;
   }
   await saveWhole(name,s);
 }
@@ -1161,12 +1190,12 @@ function jumpToMatchKey(mk,fallbackSheet='FILL SHEET'){
               await withLoading('Synchronizing Fill All...',async()=>{
               const next={...fill,headers:[...fill.headers],rows:fill.rows.map(r=>[...r])};
               if(idx(next,'MATCH KEY')<0){next.headers.push('MATCH KEY');next.rows.forEach(r=>r.push(''))}
-              if(idx(next,'FOUND ON SHEETS')<0){next.headers.push('FOUND ON SHEETS');next.rows.forEach(r=>r.push(''))}
-              for(const r of next.rows){const k=matchOf(r,next);if(!k)continue;const i=idx(next,'MATCH KEY'),j=idx(next,'FOUND ON SHEETS');r[i]=k;if(combined.has(k))r[j]=combined.get(k).sources.join(', ')}
+              if(foundIdx(next)<0){next.headers.push('FOUND ON CAPABILITIES');next.rows.forEach(r=>r.push(''))}
+              for(const r of next.rows){const k=matchOf(r,next);if(!k)continue;const i=idx(next,'MATCH KEY'),j=foundIdx(next);r[i]=k;if(combined.has(k))r[j]=combined.get(k).sources.join(', ')}
               for(const [k,entry] of toAdd){const {sheet,r,sources}=entry;const row=Array(next.headers.length).fill('');
                 for(let j=0;j<next.headers.length;j++){const h=next.headers[j],source=idx(sheet,h);if(source>=0&&source<r.length)row[j]=r[source]??''}
                 row[next.ataCol]=r[sheet.ataCol]??'';row[next.partCol]=r[sheet.partCol]??'';
-                row[idx(next,'MATCH KEY')]=k;row[idx(next,'FOUND ON SHEETS')]=sources.join(', ');
+                row[idx(next,'MATCH KEY')]=k;row[foundIdx(next)]=sources.join(', ');
                 next.rows.push(row);
               }
               await saveWhole('FILL SHEET',next);
@@ -1479,8 +1508,9 @@ function pendingCount(){return approvalItems.filter(x=>x.state==='pending').leng
               document.querySelectorAll('[data-propose]').forEach(b=>b.onclick=()=>{const td=b.closest('td'),[name,i]=b.dataset.propose.split(':'),field=td.querySelector('.proposedField').value,value=td.querySelector('.proposedValue').value.trim();if(!value)return showToast('Enter a new status');proposeStatus(name,+i,field,value).catch(e=>showToast(e.message==='Missing or insufficient permissions.'?'Firebase has denied approval submission. Apply the Folder Controller approval rules and test permissions.':e.message))});
             }
             function statusBars(name){const sh=db[name];if(!sh)return '';return ['STATUS 1','STATUS 2'].map(field=>{const j=idx(sh,field);if(j<0)return '';const counts={};for(const r of sh.rows){const v=String(r[j]??'').trim()||'(Blank)';counts[v]=(counts[v]||0)+1}return `<h3>${esc(field)}</h3>`+Object.entries(counts).sort((a,b)=>b[1]-a[1]).map(([label,n])=>`<div class="bar" data-dash-sheet="${esc(name)}" data-dash-col="${esc(field)}" data-dash-val="${esc(label)}" title="Click to view matching rows"><span>${esc(label)}</span><div class="track"><div class="fill" style="width:${sh.rows.length ? 100 * n / sh.rows.length : 0}%"></div></div><b>${n}</b></div>`).join('')}).join('')}
-            function newSettings(){if(me.role!=='admin')return;$('view').innerHTML=`<div class="grid"><div class="card"><div class="head">Dashboard sheets</div><div class="body">${activeSheets().map(n=>`<label style="display:block;margin:8px"><input type="checkbox" class="dashCheck" value="${esc(n)}" ${dashboardSheets.includes(n)?'checked':''}> ${esc(sheetLabel(n))}</label>`).join('')}<button class="btn" id="dashSave">Save dashboard</button></div></div><div class="card"><div class="head">Expiry settings</div><div class="body"><label>Alert days <input class="field" id="alertDaysInput" type="number" min="0" max="3650" value="${alertDays}"></label><button class="btn" id="alertSave">Save</button></div></div><div class="card"><div class="head">Competency validity</div><div class="body"><input class="field" id="yearsInput" type="number" min="1" max="20" value="${years}"><button class="btn" id="yearsSave">Save</button></div></div><div class="card"><div class="head">Tracking columns</div><div class="body"><button class="btn" id="migrate">Add missing columns to all sheets</button></div></div><div class="card"><div class="head">Column Manager</div><div class="body"><div class="tools"><select class="field" id="colSheet">${activeSheets().map(n=>`<option value="${esc(n)}">${esc(sheetLabel(n))}</option>`).join('')}</select><select class="field" id="colChoice"></select><input class="field" id="colName" placeholder="Column name"></div><div class="tools"><select class="field" id="colType"><option value="text">Type: Text</option><option value="date">Type: Date (date picker)</option></select><input class="field" id="colDuration" type="number" min="0" max="3650" placeholder="Countdown duration (0 = none)" style="width:205px"><select class="field" id="colUnit"><option value="years">Years</option><option value="months">Months</option><option value="days">Days</option></select><input class="field" id="colCountdownName" placeholder="Countdown column (auto if blank)"></div><div class="tools"><button class="btn" id="colAdd">Add</button><button class="btn secondary" id="colSaveConfig">Save type & countdown</button><button class="btn secondary" id="colRename">Rename</button><button class="btn red" id="colRemove">Remove</button></div></div></div><div class="card"><div class="head">Roles & Permissions · Visible pages</div><div class="body">${['viewer','editor','supervisor'].map(role=>`<fieldset><legend>${role}</legend>${['dashboard','alerts','mine','supervisor','FAA','ECAA','EASA','GACA','FILL SHEET'].map(page=>`<label style="display:inline-block;margin:8px"><input class="roleCheck" data-role="${role}" value="${esc(page)}" type="checkbox" ${(roleVisibility[role]||[]).includes(page)?'checked':''}>${esc(viewTitle(page))}</label>`).join('')}</fieldset>`).join('')}<button class="btn" id="rolesSave">Save permissions</button></div></div><div class="card"><div class="head">Roles & Permissions · Column modification access</div><div class="body"><p class="muted" style="margin-top:0">Select which columns viewers and editors are allowed to modify.</p>${['viewer','editor','supervisor'].map(role=>`<fieldset><legend>${role}</legend>${[...new Set(activeSheets().flatMap(n=>db[n].headers))].map(col=>`<label style="display:inline-block;margin:8px"><input class="colAccessCheck" data-role="${role}" value="${esc(col)}" type="checkbox" ${(roleColumnAccess[role]||[]).includes(col)?'checked':''}>${esc(col)}</label>`).join('')}</fieldset>`).join('')}<button class="btn" id="colAccessSave" style="margin-top:8px">Save column access</button></div></div><div class="card"><div class="head">Find Same ATA / CMM List</div><div class="body"><p class="muted" style="margin-top:0">Find all rows sharing the same ATA / CMM reference so you can edit or remove rows individually or in bulk.</p><div class="tools"><select class="field" id="sameAtaSheet">${activeSheets().map(n=>`<option value="${esc(n)}" ${n==='FILL SHEET'?'selected':''}>${esc(sheetLabel(n))}</option>`).join('')}</select><button class="btn" id="findSameAtaBtn">Find Same ATA List</button></div></div></div><div class="card"><div class="head">Backup JSON</div><div class="body"><p class="muted" style="margin-top:0">Download a full JSON backup of all capability sheets, settings, user profiles, and status approval history.</p><div class="tools"><button class="btn" id="backupJsonBtn">Download Backup JSON</button><button class="btn secondary" id="restoreJsonBtn">Restore Backup JSON</button><input type="file" id="restoreJsonFile" accept=".json,application/json" style="display:none"></div></div></div></div>`;$('dashSave').onclick=async()=>{const chosen=[...document.querySelectorAll('.dashCheck:checked')].map(x=>x.value);if(!chosen.length)return showToast('Select a capability');await withLoading('Saving dashboard settings...',async()=>{await setDoc(doc(firestore,'folderController_settings','dashboard'),{sheets:chosen});dashboardSheets=chosen});showToast('Saved')};$('alertSave').onclick=async()=>{const n=+$('alertDaysInput').value;if(!Number.isInteger(n)||n<0||n>3650)return showToast('Invalid days');await withLoading('Saving expiry settings...',async()=>{await setDoc(doc(firestore,'folderController_settings','alerts'),{days:n});alertDays=n});showToast('Saved')};$('yearsSave').onclick=()=>withLoading('Saving validity years...',async()=>{try{await api('settings',{years:+$('yearsInput').value});await load()}catch(e){showToast(e.message)}});$('migrate').onclick=()=>migrateColumns().catch(e=>showToast(e.message));const syncColInputs=()=>{const sh=db[$('colSheet').value],h=sh?.headers?.[+$('colChoice').value]||'';const cfg=columnConfig[h]||{};const isD=cfg.type?cfg.type==='date':isDateCol(h);$('colType').value=isD?'date':'text';$('colDuration').value=cfg.duration??'';$('colUnit').value=cfg.unit||'years';$('colCountdownName').value=cfg.countdownCol||'';const showD=$('colType').value==='date';$('colDuration').disabled=!showD;$('colUnit').disabled=!showD;$('colCountdownName').disabled=!showD};const populate=()=>{$('colChoice').innerHTML=db[$('colSheet').value].headers.map((h,i)=>`<option value="${i}">${esc(h)}</option>`).join('');syncColInputs()};$('colSheet').onchange=populate;$('colChoice').onchange=syncColInputs;$('colType').onchange=()=>{const showD=$('colType').value==='date';$('colDuration').disabled=!showD;$('colUnit').disabled=!showD;$('colCountdownName').disabled=!showD};populate();async function columnAction(action){const sh=db[$('colSheet').value],i=+$('colChoice').value,n=$('colName').value.trim(),type=$('colType').value,dur=+$('colDuration').value||0,unit=$('colUnit').value||'years',cdName=$('colCountdownName').value.trim();if(action==='config'){const target=sh.headers[i];if(!target||COUNT_FIELD(target))return showToast('Select a non-countdown column');const nextCfg={type};if(type==='date'&&dur>0){const cd=cdName||`${target} COUNTDOWN`;nextCfg.duration=dur;nextCfg.unit=unit;nextCfg.countdownCol=cd;if(idx(sh,cd)<0){sh.headers.push(cd);sh.rows.forEach(r=>r.push(''))}}columnConfig[target]=nextCfg;await withLoading('Saving column configuration...',async()=>{await setDoc(doc(firestore,'folderController_settings','columnConfig'),{columns:columnConfig});await saveWhole($('colSheet').value,sh);await load();view='settings';render()});return}if(action!=='remove'&&!n)return showToast('Enter column name');if(action==='add'){if(idx(sh,n)>=0)return showToast('Already exists');sh.headers.push(n);sh.rows.forEach(r=>r.push(''));const nextCfg={type};if(type==='date'&&dur>0){const cd=cdName||`${n} COUNTDOWN`;nextCfg.duration=dur;nextCfg.unit=unit;nextCfg.countdownCol=cd;if(idx(sh,cd)<0){sh.headers.push(cd);sh.rows.forEach(r=>r.push(''))}}columnConfig[n]=nextCfg}else{if(i===sh.ataCol||i===sh.partCol||COUNT_FIELD(sh.headers[i]))return showToast('Protected column');if(!await askConfirm(`${action} ${sh.headers[i]}?`))return;const oldName=sh.headers[i];if(action==='rename'){if(idx(sh,n)>=0)return showToast('Already exists');sh.headers[i]=n;if(columnConfig[oldName]){columnConfig[n]=columnConfig[oldName];delete columnConfig[oldName]}}else{sh.headers.splice(i,1);sh.rows.forEach(r=>r.splice(i,1));delete columnConfig[oldName];if(sh.ataCol>i)sh.ataCol--;if(sh.partCol>i)sh.partCol--}}await withLoading('Updating columns...',async()=>{await setDoc(doc(firestore,'folderController_settings','columnConfig'),{columns:columnConfig});await saveWhole($('colSheet').value,sh);await load();view='settings';render()})}$('colAdd').onclick=()=>columnAction('add').catch(e=>showToast(e.message));$('colSaveConfig').onclick=()=>columnAction('config').catch(e=>showToast(e.message));$('findSameAtaBtn').onclick=()=>{sameAtaSheet=$('sameAtaSheet').value;sameAtaSelected.clear();view='sameata';render()};$('colRename').onclick=()=>columnAction('rename').catch(e=>showToast(e.message));$('colRemove').onclick=()=>columnAction('remove').catch(e=>showToast(e.message));$('rolesSave').onclick=()=>withLoading('Saving permissions...',async()=>{const roles={};for(const role of ['viewer','editor','supervisor'])roles[role]=[...document.querySelectorAll(`.roleCheck[data-role="${role}"]:checked`)].map(x=>x.value);await setDoc(doc(firestore,'folderController_settings','roleVisibility'),{roles});roleVisibility=roles;showToast('Saved')});$('colAccessSave').onclick=()=>withLoading('Saving column permissions...',async()=>{const roles={};for(const role of ['viewer','editor','supervisor'])roles[role]=[...document.querySelectorAll(`.colAccessCheck[data-role="${role}"]:checked`)].map(x=>x.value);await setDoc(doc(firestore,'folderController_settings','roleColumnAccess'),{roles});roleColumnAccess=roles;showToast('Saved')});$('backupJsonBtn').onclick=()=>withLoading('Creating backup JSON...',async()=>{const [state,usersRes,approvalsSnap]=await Promise.all([api('state'),api('users'),getDocs(approvalCollection())]);const backup={exportedAt:new Date().toISOString(),exportedBy:{employeeId:me.employeeId,name:me.name},settings:{years,dashboardSheets,alertDays,roleVisibility,roleColumnAccess,columnConfig},sheets:state.sheets,profiles:usersRes.users,statusApprovals:approvalsSnap.docs.map(d=>({id:d.id,...d.data()}))};const blob=new Blob([JSON.stringify(backup,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=`folder-controller-backup-${new Date().toISOString().slice(0,10)}.json`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}).catch(e=>showToast(e.message,true));$('restoreJsonBtn').onclick=()=>$('restoreJsonFile').click();$('restoreJsonFile').onchange=async e=>{const file=e.target.files?.[0];e.target.value='';if(!file)return;try{const data=JSON.parse(await file.text());if(!data||typeof data.sheets!=='object')throw Error('Invalid backup JSON: missing sheets');const validSheets=Object.keys(data.sheets).filter(k=>['FAA','ECAA','EASA','GACA','FILL SHEET'].includes(k));if(!validSheets.length)throw Error('No valid capability sheets found in backup');const summary=validSheets.map(k=>`${sheetLabel(k)}: ${(data.sheets[k].rows||[]).length}`).join(', ');if(!(await askConfirm(`Restore ${validSheets.length} capabilities (${summary}) and settings from backup${data.exportedAt?' ('+data.exportedAt.slice(0,10)+')':''}? Existing sheet data will be overwritten.`)))return;await withLoading('Restoring backup JSON...',async()=>{for(const k of validSheets)await saveWhole(k,unpackSheet(data.sheets[k]));const st=data.settings||{};if(st.years)await setDoc(doc(firestore,'folderController_settings','global'),{years:st.years});if(Array.isArray(st.dashboardSheets))await setDoc(doc(firestore,'folderController_settings','dashboard'),{sheets:st.dashboardSheets});if(Number.isInteger(st.alertDays))await setDoc(doc(firestore,'folderController_settings','alerts'),{days:st.alertDays});if(st.roleVisibility)await setDoc(doc(firestore,'folderController_settings','roleVisibility'),{roles:st.roleVisibility});if(st.roleColumnAccess)await setDoc(doc(firestore,'folderController_settings','roleColumnAccess'),{roles:st.roleColumnAccess});if(st.columnConfig)await setDoc(doc(firestore,'folderController_settings','columnConfig'),{columns:st.columnConfig});await load();view='settings';render()});showToast('Backup restored successfully')}catch(err){showToast(err.message,true)}};}
-            function render() {if(me&&me.forceChange)view='password';if(me&&me.role!=='admin'&&view!=='password'&&!(roleVisibility[me.role]||[]).includes(view))view='mine';
+            function newSettings(){if(me.role!=='admin')return;$('view').innerHTML=`<div class="grid"><div class="card"><div class="head">Dashboard sheets</div><div class="body">${activeSheets().map(n=>`<label style="display:block;margin:8px"><input type="checkbox" class="dashCheck" value="${esc(n)}" ${dashboardSheets.includes(n)?'checked':''}> ${esc(sheetLabel(n))}</label>`).join('')}<button class="btn" id="dashSave">Save dashboard</button></div></div><div class="card"><div class="head">Fill All Page</div><div class="body"><p class="muted" style="margin-top:0">Fill All is hidden by default because cross-capability sync is active. Enable it here if you want to view Fill All.</p><label style="display:block;margin:8px 0"><input type="checkbox" id="showFillAllCheck" ${showFillAll?'checked':''}> Show Fill All page</label><button class="btn" id="fillAllVisSave">Save</button></div></div><div class="card"><div class="head">Expiry settings</div><div class="body"><label>Alert days <input class="field" id="alertDaysInput" type="number" min="0" max="3650" value="${alertDays}"></label><button class="btn" id="alertSave">Save</button></div></div><div class="card"><div class="head">Competency validity</div><div class="body"><input class="field" id="yearsInput" type="number" min="1" max="20" value="${years}"><button class="btn" id="yearsSave">Save</button></div></div><div class="card"><div class="head">Tracking columns</div><div class="body"><button class="btn" id="migrate">Add missing columns to all sheets</button></div></div><div class="card"><div class="head">Column Manager</div><div class="body"><div class="tools"><select class="field" id="colSheet">${activeSheets().map(n=>`<option value="${esc(n)}">${esc(sheetLabel(n))}</option>`).join('')}</select><select class="field" id="colChoice"></select><input class="field" id="colName" placeholder="Column name"></div><div class="tools"><select class="field" id="colType"><option value="text">Type: Text</option><option value="date">Type: Date (date picker)</option></select><input class="field" id="colDuration" type="number" min="0" max="3650" placeholder="Countdown duration (0 = none)" style="width:205px"><select class="field" id="colUnit"><option value="years">Years</option><option value="months">Months</option><option value="days">Days</option></select><input class="field" id="colCountdownName" placeholder="Countdown column (auto if blank)"></div><div class="tools"><button class="btn" id="colAdd">Add</button><button class="btn secondary" id="colSaveConfig">Save type & countdown</button><button class="btn secondary" id="colRename">Rename</button><button class="btn red" id="colRemove">Remove</button></div></div></div><div class="card"><div class="head">Roles & Permissions · Visible pages</div><div class="body">${['viewer','editor','supervisor'].map(role=>`<fieldset><legend>${role}</legend>${['dashboard','alerts','mine','supervisor','FAA','ECAA','EASA','GACA','FILL SHEET'].map(page=>`<label style="display:inline-block;margin:8px"><input class="roleCheck" data-role="${role}" value="${esc(page)}" type="checkbox" ${(roleVisibility[role]||[]).includes(page)?'checked':''}>${esc(viewTitle(page))}</label>`).join('')}</fieldset>`).join('')}<button class="btn" id="rolesSave">Save permissions</button></div></div><div class="card"><div class="head">Roles & Permissions · Column modification access</div><div class="body"><p class="muted" style="margin-top:0">Select which columns viewers and editors are allowed to modify.</p>${['viewer','editor','supervisor'].map(role=>`<fieldset><legend>${role}</legend>${[...new Set(activeSheets().flatMap(n=>db[n].headers))].map(col=>`<label style="display:inline-block;margin:8px"><input class="colAccessCheck" data-role="${role}" value="${esc(col)}" type="checkbox" ${(roleColumnAccess[role]||[]).includes(col)?'checked':''}>${esc(col)}</label>`).join('')}</fieldset>`).join('')}<button class="btn" id="colAccessSave" style="margin-top:8px">Save column access</button></div></div><div class="card"><div class="head">Find Same ATA / CMM List</div><div class="body"><p class="muted" style="margin-top:0">Find all rows sharing the same ATA / CMM reference so you can edit or remove rows individually or in bulk.</p><div class="tools"><select class="field" id="sameAtaSheet">${activeSheets().map(n=>`<option value="${esc(n)}" ${n==='FILL SHEET'?'selected':''}>${esc(sheetLabel(n))}</option>`).join('')}</select><button class="btn" id="findSameAtaBtn">Find Same ATA List</button></div></div></div><div class="card"><div class="head">Backup JSON</div><div class="body"><p class="muted" style="margin-top:0">Download a full JSON backup of all capability sheets, settings, user profiles, and status approval history.</p><div class="tools"><button class="btn" id="backupJsonBtn">Download Backup JSON</button><button class="btn secondary" id="restoreJsonBtn">Restore Backup JSON</button><input type="file" id="restoreJsonFile" accept=".json,application/json" style="display:none"></div></div></div></div>`;$('fillAllVisSave').onclick=()=>withLoading('Saving Fill All visibility...',async()=>{try{await api('settings',{showFillAll:$('showFillAllCheck').checked});await load();view='settings';render();showToast('Saved')}catch(e){showToast(e.message,true)}});$('dashSave').onclick=async()=>{const chosen=[...document.querySelectorAll('.dashCheck:checked')].map(x=>x.value);if(!chosen.length)return showToast('Select a capability');await withLoading('Saving dashboard settings...',async()=>{await setDoc(doc(firestore,'folderController_settings','dashboard'),{sheets:chosen});dashboardSheets=chosen});showToast('Saved')};$('alertSave').onclick=async()=>{const n=+$('alertDaysInput').value;if(!Number.isInteger(n)||n<0||n>3650)return showToast('Invalid days');await withLoading('Saving expiry settings...',async()=>{await setDoc(doc(firestore,'folderController_settings','alerts'),{days:n});alertDays=n});showToast('Saved')};$('yearsSave').onclick=()=>withLoading('Saving validity years...',async()=>{try{await api('settings',{years:+$('yearsInput').value});await load()}catch(e){showToast(e.message)}});$('migrate').onclick=()=>migrateColumns().catch(e=>showToast(e.message));const syncColInputs=()=>{const sh=db[$('colSheet').value],h=sh?.headers?.[+$('colChoice').value]||'';const cfg=columnConfig[h]||{};const isD=cfg.type?cfg.type==='date':isDateCol(h);$('colType').value=isD?'date':'text';$('colDuration').value=cfg.duration??'';$('colUnit').value=cfg.unit||'years';$('colCountdownName').value=cfg.countdownCol||'';const showD=$('colType').value==='date';$('colDuration').disabled=!showD;$('colUnit').disabled=!showD;$('colCountdownName').disabled=!showD};const populate=()=>{$('colChoice').innerHTML=db[$('colSheet').value].headers.map((h,i)=>`<option value="${i}">${esc(h)}</option>`).join('');syncColInputs()};$('colSheet').onchange=populate;$('colChoice').onchange=syncColInputs;$('colType').onchange=()=>{const showD=$('colType').value==='date';$('colDuration').disabled=!showD;$('colUnit').disabled=!showD;$('colCountdownName').disabled=!showD};populate();async function columnAction(action){const sh=db[$('colSheet').value],i=+$('colChoice').value,n=$('colName').value.trim(),type=$('colType').value,dur=+$('colDuration').value||0,unit=$('colUnit').value||'years',cdName=$('colCountdownName').value.trim();if(action==='config'){const target=sh.headers[i];if(!target||COUNT_FIELD(target))return showToast('Select a non-countdown column');const nextCfg={type};if(type==='date'&&dur>0){const cd=cdName||`${target} COUNTDOWN`;nextCfg.duration=dur;nextCfg.unit=unit;nextCfg.countdownCol=cd;if(idx(sh,cd)<0){sh.headers.push(cd);sh.rows.forEach(r=>r.push(''))}}columnConfig[target]=nextCfg;await withLoading('Saving column configuration...',async()=>{await setDoc(doc(firestore,'folderController_settings','columnConfig'),{columns:columnConfig});await saveWhole($('colSheet').value,sh);await load();view='settings';render()});return}if(action!=='remove'&&!n)return showToast('Enter column name');if(action==='add'){if(idx(sh,n)>=0)return showToast('Already exists');sh.headers.push(n);sh.rows.forEach(r=>r.push(''));const nextCfg={type};if(type==='date'&&dur>0){const cd=cdName||`${n} COUNTDOWN`;nextCfg.duration=dur;nextCfg.unit=unit;nextCfg.countdownCol=cd;if(idx(sh,cd)<0){sh.headers.push(cd);sh.rows.forEach(r=>r.push(''))}}columnConfig[n]=nextCfg}else{if(i===sh.ataCol||i===sh.partCol||COUNT_FIELD(sh.headers[i]))return showToast('Protected column');if(!await askConfirm(`${action} ${sh.headers[i]}?`))return;const oldName=sh.headers[i];if(action==='rename'){if(idx(sh,n)>=0)return showToast('Already exists');sh.headers[i]=n;if(columnConfig[oldName]){columnConfig[n]=columnConfig[oldName];delete columnConfig[oldName]}}else{sh.headers.splice(i,1);sh.rows.forEach(r=>r.splice(i,1));delete columnConfig[oldName];if(sh.ataCol>i)sh.ataCol--;if(sh.partCol>i)sh.partCol--}}await withLoading('Updating columns...',async()=>{await setDoc(doc(firestore,'folderController_settings','columnConfig'),{columns:columnConfig});await saveWhole($('colSheet').value,sh);await load();view='settings';render()})}$('colAdd').onclick=()=>columnAction('add').catch(e=>showToast(e.message));$('colSaveConfig').onclick=()=>columnAction('config').catch(e=>showToast(e.message));$('findSameAtaBtn').onclick=()=>{sameAtaSheet=$('sameAtaSheet').value;sameAtaSelected.clear();view='sameata';render()};$('colRename').onclick=()=>columnAction('rename').catch(e=>showToast(e.message));$('colRemove').onclick=()=>columnAction('remove').catch(e=>showToast(e.message));$('rolesSave').onclick=()=>withLoading('Saving permissions...',async()=>{const roles={};for(const role of ['viewer','editor','supervisor'])roles[role]=[...document.querySelectorAll(`.roleCheck[data-role="${role}"]:checked`)].map(x=>x.value);await setDoc(doc(firestore,'folderController_settings','roleVisibility'),{roles});roleVisibility=roles;showToast('Saved')});$('colAccessSave').onclick=()=>withLoading('Saving column permissions...',async()=>{const roles={};for(const role of ['viewer','editor','supervisor'])roles[role]=[...document.querySelectorAll(`.colAccessCheck[data-role="${role}"]:checked`)].map(x=>x.value);await setDoc(doc(firestore,'folderController_settings','roleColumnAccess'),{roles});roleColumnAccess=roles;showToast('Saved')});$('backupJsonBtn').onclick=()=>withLoading('Creating backup JSON...',async()=>{const [state,usersRes,approvalsSnap]=await Promise.all([api('state'),api('users'),getDocs(approvalCollection())]);const backup={exportedAt:new Date().toISOString(),exportedBy:{employeeId:me.employeeId,name:me.name},settings:{years,dashboardSheets,alertDays,roleVisibility,roleColumnAccess,columnConfig},sheets:state.sheets,profiles:usersRes.users,statusApprovals:approvalsSnap.docs.map(d=>({id:d.id,...d.data()}))};const blob=new Blob([JSON.stringify(backup,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=`folder-controller-backup-${new Date().toISOString().slice(0,10)}.json`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}).catch(e=>showToast(e.message,true));$('restoreJsonBtn').onclick=()=>$('restoreJsonFile').click();$('restoreJsonFile').onchange=async e=>{const file=e.target.files?.[0];e.target.value='';if(!file)return;try{const data=JSON.parse(await file.text());if(!data||typeof data.sheets!=='object')throw Error('Invalid backup JSON: missing sheets');const validSheets=Object.keys(data.sheets).filter(k=>['FAA','ECAA','EASA','GACA','FILL SHEET'].includes(k));if(!validSheets.length)throw Error('No valid capability sheets found in backup');const summary=validSheets.map(k=>`${sheetLabel(k)}: ${(data.sheets[k].rows||[]).length}`).join(', ');if(!(await askConfirm(`Restore ${validSheets.length} capabilities (${summary}) and settings from backup${data.exportedAt?' ('+data.exportedAt.slice(0,10)+')':''}? Existing sheet data will be overwritten.`)))return;await withLoading('Restoring backup JSON...',async()=>{for(const k of validSheets)await saveWhole(k,unpackSheet(data.sheets[k]));const st=data.settings||{};if(st.years)await setDoc(doc(firestore,'folderController_settings','global'),{years:st.years});if(Array.isArray(st.dashboardSheets))await setDoc(doc(firestore,'folderController_settings','dashboard'),{sheets:st.dashboardSheets});if(Number.isInteger(st.alertDays))await setDoc(doc(firestore,'folderController_settings','alerts'),{days:st.alertDays});if(st.roleVisibility)await setDoc(doc(firestore,'folderController_settings','roleVisibility'),{roles:st.roleVisibility});if(st.roleColumnAccess)await setDoc(doc(firestore,'folderController_settings','roleColumnAccess'),{roles:st.roleColumnAccess});if(st.columnConfig)await setDoc(doc(firestore,'folderController_settings','columnConfig'),{columns:st.columnConfig});await load();view='settings';render()});showToast('Backup restored successfully')}catch(err){showToast(err.message,true)}};}
+            function render() {if(me&&me.forceChange)view='password';if(view==='FILL SHEET'&&!showFillAll)view='dashboard';
+                if(me&&me.role!=='admin'&&view!=='password'&&!(roleVisibility[me.role]||[]).includes(view))view='mine';
                 if (!db[view] && !['dashboard', 'alerts',  'settings', 'users', 'password', 'mine', 'approvals', 'supervisor', 'sameata'].includes(view))
                     view = 'dashboard';
                 $('title').textContent = viewTitle(view);
@@ -1522,7 +1552,7 @@ function pendingCount(){return approvalItems.filter(x=>x.state==='pending').leng
                 if(exactStatusFilter){rows=rows.filter(o=>{const v=String(o.r[exactStatusFilter.col]??'').trim()||'(Blank)';return v===exactStatusFilter.label})}
                 if(sortCol>=0&&sortCol<s.headers.length){const colH=s.headers[sortCol],isD=isDateCol(colH);rows.sort((a,b)=>{const va=String(a.r[sortCol]??'').trim(),vb=String(b.r[sortCol]??'').trim();if(!va&&!vb)return 0;if(!va)return 1;if(!vb)return -1;if(isD){const da=date(va),dbv=date(vb);if(da&&dbv)return(da-dbv)*sortDir}const na=Number(va),nb=Number(vb);if(!isNaN(na)&&!isNaN(nb))return(na-nb)*sortDir;return va.localeCompare(vb,undefined,{numeric:true,sensitivity:'base'})*sortDir})}
                 const shown = rows.slice(page * 35, (page + 1) * 35);
-                $('view').innerHTML = `<div class="tools"><input class="field" id="search" placeholder="Search all columns" value="${esc(search)}">${matchKeyFilter ? `<button class="btn secondary" id="clearMatchKey">Match Key: ${esc(matchKeyFilter)} ✕</button>` : ''}${exactStatusFilter ? `<button class="btn secondary" id="clearExactStatus">${esc(s.headers[exactStatusFilter.col])}: ${esc(exactStatusFilter.label)} ✕</button>` : ''}<button class="btn secondary" id="exportSheetCsv">Export CSV</button>${me.role === 'admin' ? '<button class="btn" id="add">+ Add row</button>' : ''}</div><div class="card"><div class="head">${esc(sheetLabel(name))} · ${rows.length} records</div><div class="scroll"><table><thead><tr>${s.headers.map( (h, i) => `<th><span class="sortHdr ${sortCol===i?'active':''}" data-sort="${i}">${esc(h)}<span class="sortInd">${sortCol===i?(sortDir===1?'▲':'▼'):'⇅'}</span></span><br><input class="field colfilter" data-i="${i}" placeholder="Filter" value="${esc(filters[i] || '')}"></th>`).join('')}<th>Select</th><th>Action</th></tr></thead><tbody>${shown.map(o => `<tr>${s.headers.map( (h, i) => `<td>${esc(o.r[i])}</td>`).join('')}<td><input type="checkbox" class="rowSelect" ${!canEditAnyCol()||!isAssignedToMe(o.r,s)?'disabled':''} data-row="${o.i}" ${selectedRows.has(o.i)?'checked':''}></td><td>${canEditAnyCol()&&isAssignedToMe(o.r,s) ? `<button class="btn secondary" data-edit="${o.i}">Edit</button>` : ''}</td></tr>`).join('') || '<tr><td>No matching records</td></tr>'}</tbody></table></div><div class="pager">${rows.length ? page * 35 + 1 : 0}–${Math.min(rows.length, (page + 1) * 35)} of ${rows.length} <button class="btn secondary" id="prev" ${page === 0 ? 'disabled' : ''}>‹</button><button class="btn secondary" id="next" ${(page + 1) * 35 >= rows.length ? 'disabled' : ''}>›</button></div></div>`;
+                $('view').innerHTML = `<div class="tools"><input class="field" id="search" placeholder="Search all columns" value="${esc(search)}">${matchKeyFilter ? `<button class="btn secondary" id="clearMatchKey">Match Key: ${esc(matchKeyFilter)} ✕</button>` : ''}${exactStatusFilter ? `<button class="btn secondary" id="clearExactStatus">${esc(s.headers[exactStatusFilter.col])}: ${esc(exactStatusFilter.label)} ✕</button>` : ''}<button class="btn secondary" id="exportSheetCsv">Export CSV</button>${me.role === 'admin' ? '<button class="btn" id="add">+ Add row</button>' : ''}</div><div class="card"><div class="head">${esc(sheetLabel(name))} · ${rows.length} records</div><div class="scroll"><table><thead><tr>${s.headers.map( (h, i) => `<th><span class="sortHdr ${sortCol===i?'active':''}" data-sort="${i}">${esc(h==='FOUND ON SHEETS'?'FOUND ON CAPABILITIES':h)}<span class="sortInd">${sortCol===i?(sortDir===1?'▲':'▼'):'⇅'}</span></span><br><input class="field colfilter" data-i="${i}" placeholder="Filter" value="${esc(filters[i] || '')}"></th>`).join('')}${foundIdx(s)<0?'<th>FOUND ON CAPABILITIES</th>':''}<th>Select</th><th>Action</th></tr></thead><tbody>${shown.map(o => `<tr>${s.headers.map( (h, i) => `<td>${esc(o.r[i])}</td>`).join('')}${foundIdx(s)<0?`<td>${esc((foundOnMap.get(matchOf(o.r,s))||[name]).join(', '))}</td>`:''}<td><input type="checkbox" class="rowSelect" ${!canEditAnyCol()||!isAssignedToMe(o.r,s)?'disabled':''} data-row="${o.i}" ${selectedRows.has(o.i)?'checked':''}></td><td>${canEditAnyCol()&&isAssignedToMe(o.r,s) ? `<button class="btn secondary" data-edit="${o.i}">Edit</button>` : ''}</td></tr>`).join('') || '<tr><td>No matching records</td></tr>'}</tbody></table></div><div class="pager">${rows.length ? page * 35 + 1 : 0}–${Math.min(rows.length, (page + 1) * 35)} of ${rows.length} <button class="btn secondary" id="prev" ${page === 0 ? 'disabled' : ''}>‹</button><button class="btn secondary" id="next" ${(page + 1) * 35 >= rows.length ? 'disabled' : ''}>›</button></div></div>`;
                 if(canEditAnyCol()){
                  const barBox=document.createElement('div');barBox.className='card';barBox.innerHTML=`<div class="head">Bulk Actions${me.role==='admin'?' & Assignments':''} · ${selectedRows.size} selected</div><div class="body"><div class="tools"><button class="btn secondary" id="selectVisible">Select visible rows</button><button class="btn secondary" id="clearSelected">Clear selection</button><select class="field" id="bulkColumn">${s.headers.filter(h=>canEditCol(h)).map(h=>`<option>${esc(h)}</option>`).join('')}</select><select class="field" id="bulkMode"><option value="append">Append text</option><option value="prepend">Prepend text</option><option value="replace">Replace field</option><option value="remove">Remove matching text</option><option value="clear">Clear field</option></select><input class="field" id="bulkText" placeholder="Text"><button class="btn" id="applyBulk">Apply to selected</button></div>${me.role==='admin'?`<div class="tools"><select class="field" id="assignId"><option value="">Assign selected rows to employee...</option>${userDirectory.map(u=>`<option value="${esc(u.employeeId)}">${esc(u.employeeId)} · ${esc(u.name)}</option>`).join('')}</select><input class="field" id="manualAssignId" inputmode="numeric" placeholder="Employee ID if not listed"><button class="btn" id="assignRows">Assign selected</button></div>`:''}</div>`;$('view').prepend(barBox);
                  document.querySelectorAll('.rowSelect').forEach(x=>x.onchange=()=>{if(x.checked)selectedRows.add(+x.dataset.row);else selectedRows.delete(+x.dataset.row)});
@@ -1562,7 +1592,7 @@ function pendingCount(){return approvalItems.filter(x=>x.state==='pending').leng
                 if ($('clearMatchKey')) $('clearMatchKey').onclick = () => { matchKeyFilter = ''; page = 0; render(); };
                 if ($('clearExactStatus')) $('clearExactStatus').onclick = () => { exactStatusFilter = null; page = 0; render(); };
                 document.querySelectorAll('.sortHdr').forEach(el => el.onclick = () => { const c = +el.dataset.sort; if (sortCol === c) { if (sortDir === 1) sortDir = -1; else { sortCol = -1; sortDir = 1; } } else { sortCol = c; sortDir = 1; } page = 0; render(); });
-                $('exportSheetCsv').onclick = () => downloadCsv(`${sheetLabel(name).toLowerCase().replace(/\s+/g,'-')}.csv`, s.headers, rows.map(o => o.r));
+                $('exportSheetCsv').onclick = () => { const hasF = foundIdx(s) >= 0; const hdrs = hasF ? s.headers.map(h=>h==='FOUND ON SHEETS'?'FOUND ON CAPABILITIES':h) : [...s.headers, 'FOUND ON CAPABILITIES']; const csvRows = hasF ? rows.map(o => o.r) : rows.map(o => [...o.r, (foundOnMap.get(matchOf(o.r,s))||[name]).join(', ')]); downloadCsv(`${sheetLabel(name).toLowerCase().replace(/\s+/g,'-')}.csv`, hdrs, csvRows); };
                 if ($('add'))
                     $('add').onclick = () => open(name, -1)
             }
