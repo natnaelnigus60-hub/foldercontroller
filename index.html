@@ -790,7 +790,7 @@ html[data-theme="light"] .confirmbox{background:#fff;color:#17263d;border-color:
                     if (!/^\d{3,12}$/.test(id) || !['admin', 'editor', 'viewer', 'supervisor'].includes(b.role) || !String(b.name || '').trim())
                         throw Error('Invalid employee details');
                     const profiles = await getDocs(collection(firestore, 'folderController_profiles'));
-                    const existing = profiles.docs.find(x => x.data().employeeId === id);
+                    const existing = profiles.docs.find(x => String(x.data().employeeId) === id);
                     if (existing) {
                         if (b.password)
                             throw Error('Admin password reset is not supported on Spark. Use Firebase Console or a trusted Admin SDK.');
@@ -1646,41 +1646,52 @@ function pendingCount(){return approvalItems.filter(x=>x.state==='pending').leng
                     }
                 }
             }
+            let userSearch = '';
             async function usersView() {
+                $('view').innerHTML = '<div class="note">Loading users...</div>';
                 try {
                     const v = await withLoading('Loading users...', () => api('users'));
-                    $('view').innerHTML = `<div class="card"><div class="head">👥 User Controller · Employee ID accounts</div><div class="body"><div class="tools"><input class="field" id="uId" inputmode="numeric" placeholder="Employee ID"><input class="field" id="uName" placeholder="Full name"><input class="field" id="uPass" type="password" placeholder="Initial/reset password (12+)"><select class="field" id="uRole"><option>viewer</option><option>editor</option><option>supervisor</option><option>admin</option></select><select class="field" id="uSupervisor"><option value="">No supervisor</option>${v.users.filter(u=>u.role==='supervisor'||u.role==='admin').map(u=>`<option value="${esc(u.employeeId)}">Supervisor: ${esc(u.name)} (${esc(u.employeeId)})</option>`).join('')}</select><label><input id="uActive" type="checkbox" checked> Active</label><button class="btn" id="uSave">Save user</button></div><p class="muted">Password changes are optional. Existing users: leave password blank. Admin password reset requires Firebase Console or trusted Admin SDK on Spark.</p><div class="scroll"><table><tr><th>${thSort('users','id','Employee ID')}</th><th>${thSort('users','name','Name')}</th><th>${thSort('users','role','Role')}</th><th>${thSort('users','sup','Supervisor ID')}</th><th>${thSort('users','active','Active')}</th><th>Action</th></tr>${sortItems(v.users,'users',{id:u=>u.employeeId,name:u.name,role:u.role,sup:u.supervisorId||'',active:u.active?'Yes':'No'}).map(u => `<tr><td>${esc(u.employeeId)}</td><td>${esc(u.name)}</td><td>${esc(u.role)}</td><td>${esc(u.supervisorId||'')}</td><td>${u.active ? 'Yes' : 'No'}</td><td><button class="btn secondary" data-user="${esc(u.employeeId)}">Select</button></td></tr>`).join('')}</table></div></div></div>`;
-                    $('uSave').onclick = async () => {
-                        try {
-                            await withLoading('Saving user...', async () => {
-                                await api('save-user', {
-                                employeeId: $('uId').value,
-                                name: $('uName').value,
-                                password: $('uPass').value,
-                                role: $('uRole').value,
-                                supervisorId: $('uSupervisor').value,
-                                active: $('uActive').checked
-                            });
-                                await directory();
-                                await usersView()
-                            })
-                        } catch (e) {
-                            showToast(e.message)
-                        }
-                    }
-                    ;
-                    bindTableSorts(()=>usersView());document.querySelectorAll('[data-user]').forEach(b => b.onclick = () => {
-                        const u = v.users.find(x => x.employeeId === b.dataset.user);
-                        $('uId').value = u.employeeId;
-                        $('uName').value = u.name;
-                        $('uRole').value = u.role;
-                        $('uSupervisor').value = u.supervisorId || '';
-                        $('uActive').checked = u.active;
-                        $('uPass').value = ''
-                    }
-                    )
+                    const renderUsersTable = () => {
+                        const q = userSearch.trim().toLowerCase();
+                        const list = q ? v.users.filter(u => [u.employeeId, u.name, u.role, u.supervisorId].join(' ').toLowerCase().includes(q)) : v.users;
+                        const sorted = sortItems(list, 'users', { id: u => u.employeeId, name: u.name, role: u.role, sup: u.supervisorId || '', active: u.active ? 'Yes' : 'No' });
+                        $('view').innerHTML = `<div class="card"><div class="head">👥 User Controller · ${list.length} of ${v.users.length} accounts</div><div class="body"><div class="tools"><input class="field" id="uId" inputmode="numeric" placeholder="Employee ID"><input class="field" id="uName" placeholder="Full name"><input class="field" id="uPass" type="password" placeholder="Initial/reset password (12+)"><select class="field" id="uRole"><option>viewer</option><option>editor</option><option>supervisor</option><option>admin</option></select><select class="field" id="uSupervisor"><option value="">No supervisor</option>${v.users.filter(u=>u.role==='supervisor'||u.role==='admin').map(u=>`<option value="${esc(u.employeeId)}">Supervisor: ${esc(u.name)} (${esc(u.employeeId)})</option>`).join('')}</select><label><input id="uActive" type="checkbox" checked> Active</label><button class="btn" id="uSave">Save user</button></div><div class="tools"><input class="field" id="uSearch" placeholder="Search users by ID, name, or role..." value="${esc(userSearch)}" style="min-width:260px"></div><p class="muted">Password changes are optional. Existing users: leave password blank. Admin password reset requires Firebase Console or trusted Admin SDK on Spark.</p><div class="scroll"><table><thead><tr><th>${thSort('users','id','Employee ID')}</th><th>${thSort('users','name','Name')}</th><th>${thSort('users','role','Role')}</th><th>${thSort('users','sup','Supervisor ID')}</th><th>${thSort('users','active','Active')}</th><th>Action</th></tr></thead><tbody>${sorted.map(u => `<tr><td>${esc(u.employeeId)}</td><td>${esc(u.name)}</td><td>${esc(u.role)}</td><td>${esc(u.supervisorId||'')}</td><td>${u.active ? 'Yes' : 'No'}</td><td><button class="btn secondary" data-user="${esc(u.employeeId)}">Select</button></td></tr>`).join('') || '<tr><td colspan="6">No matching users</td></tr>'}</tbody></table></div></div></div>`;
+                        $('uSearch').oninput = e => { const p = e.target.selectionStart; userSearch = e.target.value; renderUsersTable(); const el = $('uSearch'); if (el) { el.focus(); el.setSelectionRange(p, p); } };
+                        $('uSave').onclick = async () => {
+                            try {
+                                await withLoading('Saving user...', async () => {
+                                    await api('save-user', {
+                                        employeeId: $('uId').value.trim(),
+                                        name: $('uName').value.trim(),
+                                        password: $('uPass').value,
+                                        role: $('uRole').value,
+                                        supervisorId: $('uSupervisor').value,
+                                        active: $('uActive').checked
+                                    });
+                                    await directory();
+                                    await usersView();
+                                });
+                                showToast('User saved successfully');
+                            } catch (e) {
+                                showToast(e.message, true);
+                            }
+                        };
+                        bindTableSorts(() => renderUsersTable());
+                        document.querySelectorAll('[data-user]').forEach(b => b.onclick = () => {
+                            const u = v.users.find(x => String(x.employeeId) === String(b.dataset.user));
+                            if (!u) return;
+                            $('uId').value = u.employeeId || '';
+                            $('uName').value = u.name || '';
+                            $('uRole').value = u.role || 'viewer';
+                            $('uSupervisor').value = u.supervisorId || '';
+                            $('uActive').checked = u.active !== false;
+                            $('uPass').value = '';
+                        });
+                    };
+                    renderUsersTable();
                 } catch (e) {
-                    showToast(e.message)
+                    $('view').innerHTML = `<div class="note" style="border-color:#ef4444;color:#fecaca">Unable to load User Controller: ${esc(e.message)}</div>`;
+                    showToast(e.message, true);
                 }
             }
 
