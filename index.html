@@ -1,109 +1,1006 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Folder Controller</title><style>:root{font:13px system-ui,Arial;color:#e2e8f0;background:#080e1c}*{box-sizing:border-box}body{margin:0}button,input,select{font:inherit}button{cursor:pointer}.app{display:flex;min-height:100vh}aside{width:225px;background:#0e1728;border-right:1px solid #29374f;padding:18px 10px;flex-shrink:0}aside h2{color:#60a5fa;font-size:18px}.nav{display:block;width:100%;padding:11px;text-align:left;color:#cbd5e1;border:0;background:none;border-radius:8px}.nav.active,.nav:hover{background:#1e3352;color:#93c5fd}main{min-width:0;flex:1}header{padding:17px 22px;border-bottom:1px solid #29374f;background:#0e1728;display:flex;justify-content:space-between;align-items:center;gap:8px}.content{padding:18px}.metrics{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}.metric,.card{border:1px solid #2b3a53;background:#111b2d;border-radius:11px;margin-bottom:15px}.metric{padding:16px;border-left:3px solid #3b82f6}.metric b{font-size:27px;display:block;margin-top:7px}.metric small,.muted{color:#94a3b8}.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.head{padding:15px;border-bottom:1px solid #29374f;font-weight:700}.body{padding:15px}.bar{display:flex;align-items:center;gap:10px;margin:12px 0}.bar span{width:155px;overflow-wrap:anywhere}.track{flex:1;background:#1d2b43;border-radius:9px;height:12px;overflow:hidden}.fill{background:#3b82f6;height:100%}.bar b{width:40px;text-align:right}.tools{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}.field{border:1px solid #334661;background:#111b2d;color:#e2e8f0;border-radius:7px;padding:9px;min-width:0;max-width:100%}.btn{background:#2563eb;color:white;border:1px solid #2563eb;border-radius:7px;padding:9px 12px}.btn.secondary{background:#16233a;border-color:#334661}.btn.red{background:#7f1d1d;border-color:#991b1b}.scroll{overflow:auto;max-height:65vh}table{border-collapse:collapse;min-width:950px;width:100%}th{position:sticky;top:0;background:#1b2941;text-align:left;padding:10px;white-space:nowrap;color:#cbd5e1;font-size:11px}td{padding:10px;border-top:1px solid #29374f;max-width:270px;overflow-wrap:anywhere}.colfilter{width:125px;margin-top:6px;padding:6px}.pager{padding:12px;display:flex;justify-content:flex-end;align-items:center;gap:10px}.modalbg{display:none;position:fixed;inset:0;background:#000b;align-items:center;justify-content:center;padding:14px;z-index:5}.modalbg.show{display:flex}.modal{width:min(850px,100%);max-height:95vh;display:flex;flex-direction:column;background:#111b2d;border:1px solid #334661;border-radius:12px}.modalbody{overflow:auto;display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:18px}.group{display:flex;flex-direction:column;gap:5px}.group label{color:#94a3b8;font-size:11px}.modalfoot{padding:13px;display:flex;justify-content:flex-end;gap:8px;border-top:1px solid #29374f}.note{background:#14253c;border:1px solid #2c4767;padding:12px;border-radius:8px;margin-bottom:14px;color:#a7bdd7}.hidden{display:none!important}.login{max-width:390px;margin:10vh auto;background:#111b2d;border:1px solid #334661;border-radius:12px;padding:28px}.login .field{display:block;width:100%;margin:10px 0}.login .btn{width:100%}@media(max-width:750px){.app{display:block}aside{width:auto}.metrics{grid-template-columns:repeat(2,1fr)}.grid,.modalbody{grid-template-columns:1fr}.content{padding:12px}}</style></head><body><div id="login" class="login"><h2>▣ Folder Controller</h2><p class="muted">Employee ID and password</p><form id="loginForm"><input class="field" id="employeeId" inputmode="numeric" placeholder="Employee ID" required><input class="field" id="password" type="password" placeholder="Password" required><button class="btn">Sign in</button></form><p id="loginError" style="color:#fda4af"></p></div><div class="app hidden" id="app"><aside><h2>▣ Folder Controller</h2><p class="muted">MRO Capability</p><button class="nav" data-view="dashboard">▦ Dashboard</button><button class="nav" data-view="alerts">⚠ Expiry alerts</button><button class="nav" data-view="followups">◷ Follow-up tracker</button><button class="nav adminonly" data-view="users">♙ User controller</button><button class="nav adminonly" data-view="settings">⚙ Admin settings</button><button class="nav" data-view="password">🔑 Change password</button><p class="muted">SHEETS</p><div id="sheetNav"></div></aside><main><header><h2 id="title">Dashboard</h2><div><span class="muted" id="identity"></span> <button class="btn secondary" id="refresh">Refresh</button> <button class="btn secondary" id="logout">Log out</button></div></header><div class="content"><div class="note">Changes save to the shared Firestore database. Countdown values calculate automatically from dates.</div><div id="view"></div></div></main></div><div class="modalbg" id="modalbg"><div class="modal"><div class="head" id="modalTitle"></div><div class="modalbody" id="modalBody"></div><div class="modalfoot"><button class="btn red" id="delete">Delete</button><button class="btn secondary" id="cancel">Cancel</button><button class="btn" id="save">Save</button></div></div></div><script type="module">
-import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
-import {getAuth,signInWithEmailAndPassword,createUserWithEmailAndPassword,updatePassword,reauthenticateWithCredential,EmailAuthProvider,signOut} from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js';
-import {getFirestore,doc,getDoc,getDocs,collection,setDoc,writeBatch} from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
-const firebaseConfig={"apiKey":"AIzaSyBmVe4COOYoXIFuHTBppL2cm8vY78aLaek","authDomain":"protrack-e9960.firebaseapp.com","projectId":"protrack-e9960","storageBucket":"protrack-e9960.firebasestorage.app","messagingSenderId":"796146110275","appId":"1:796146110275:web:d0b8775340b1b1245629f6","measurementId":"G-RK0L1BP5TN"};
-const app=initializeApp(firebaseConfig),auth=getAuth(app),firestore=getFirestore(app);
-const employeeEmail=id=>String(id)+'@users.foldercontroller.example';
-const profileRef=uid=>doc(firestore,'folderController_profiles',uid);
-const sheetRef=name=>doc(firestore,'folderController_sheets',name);
-const unpackSheet=d=>({...d,rows:(d.rows||[]).map(r=>Array.isArray(r)?r:(r&&Array.isArray(r.c)?r.c:[]))});const packSheet=d=>({...d,rows:(d.rows||[]).map(r=>Array.isArray(r)?{c:r}:r)});
-const $=id=>document.getElementById(id),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','\'':'&#39;'}[c])),idx=(s,n)=>s.headers.findIndex(h=>String(h).toUpperCase().replace(/[^A-Z0-9]/g,'')===n.toUpperCase().replace(/[^A-Z0-9]/g,''));
-let db={},me=null,years=1,view='dashboard',page=0,search='',filters={},edit=null;
-async function api(path,b={}){
- const current=auth.currentUser;
- if(path==='login'){
-  if(!/^\d{3,12}$/.test(String(b.employeeId||'')))throw Error('Invalid employee ID');
-  const c=await signInWithEmailAndPassword(auth,employeeEmail(b.employeeId),b.password);
-  const p=await getDoc(profileRef(c.user.uid));
-  if(!p.exists()||p.data().active!==true){await signOut(auth);throw Error('Account not authorized or disabled')}
-  return {ok:true};
- }
- if(!current)throw Error('Please sign in');
- const p=await getDoc(profileRef(current.uid));
- if(!p.exists()||p.data().active!==true)throw Error('Account disabled');
- const u=p.data(),admin=u.role==='admin',editor=admin||u.role==='editor';
- if(path==='me')return {employeeId:u.employeeId,name:u.name,role:u.role,forceChange:u.forceChange===true};
- if(path==='change-password'){
-  if(!b.newPassword||b.newPassword.length<12)throw Error('Use at least 12 characters');
-  await reauthenticateWithCredential(current,EmailAuthProvider.credential(current.email,b.currentPassword));
-  await updatePassword(current,b.newPassword);
-  await setDoc(profileRef(current.uid),{forceChange:false},{merge:true});return {ok:true};
- }
- 
- if(path==='state'){
-  const snaps=await getDocs(collection(firestore,'folderController_sheets')),sheets={};snaps.forEach(x=>sheets[x.id]=unpackSheet(x.data()));
-  const setting=await getDoc(doc(firestore,'folderController_settings','global'));
-  return {sheets,years:setting.exists()?setting.data().years||1:1};
- }
- if(path==='users'){
-  if(!admin)throw Error('Admin only');const all=await getDocs(collection(firestore,'folderController_profiles'));
-  return {users:all.docs.map(x=>({uid:x.id,...x.data()}))};
- }
- if(path==='save-user'){
-  if(!admin)throw Error('Admin only');const id=String(b.employeeId||'');
-  if(!/^\d{3,12}$/.test(id)||!['admin','editor','viewer'].includes(b.role)||!String(b.name||'').trim())throw Error('Invalid employee details');
-  const profiles=await getDocs(collection(firestore,'folderController_profiles'));
-  const existing=profiles.docs.find(x=>x.data().employeeId===id);
-  if(existing){
-   if(b.password)throw Error('Admin password reset is not supported on Spark. Use Firebase Console or a trusted Admin SDK.');
-   if(existing.id===current.uid&&(b.role!=='admin'||b.active===false))throw Error('Cannot demote or disable yourself');
-   await setDoc(profileRef(existing.id),{name:b.name,role:b.role,active:b.active!==false},{merge:true});return {ok:true};
-  }
-  if(!b.password||b.password.length<12)throw Error('Initial password must have at least 12 characters');
-  const secondary=initializeApp(firebaseConfig,'new-user-'+Date.now());
-  const secondaryAuth=getAuth(secondary);
-  try{
-   const credential=await createUserWithEmailAndPassword(secondaryAuth,employeeEmail(id),b.password);
-   await setDoc(profileRef(credential.user.uid),{employeeId:id,name:b.name,role:b.role,active:b.active!==false,forceChange:false});
-   await signOut(secondaryAuth);
-  }finally{await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js').then(m=>m.deleteApp(secondary)).catch(()=>{})}
-  return {ok:true};
- }
- if(!editor)throw Error('Read-only account');
- if(path==='save-row'||path==='delete-row'){
-  const name=b.sheet,i=b.index;
-  if(!['FILL SHEET','FAA','ECAA','EASA','GACA'].includes(name)||!Number.isInteger(i))throw Error('Invalid sheet or row');
-  const ref=sheetRef(name),snap=await getDoc(ref);if(!snap.exists())throw Error('Sheet missing');const sh=unpackSheet(snap.data());
-  if(i < (path==='save-row'?-1:0)||i>=sh.rows.length&&i!==-1)throw Error('Invalid row index');
-  if(path==='delete-row')sh.rows.splice(i,1);
-  else{
-   const row=b.row.slice(0,sh.headers.length);while(row.length<sh.headers.length)row.push('');
-   sh.headers.forEach((h,j)=>{if(/COUNT\s*DOWN/i.test(h))row[j]=''});
-   if(i===-1)sh.rows.push(row);else sh.rows[i]=row;
-   if(name==='FILL SHEET'){
-    const norm=v=>String(v??'').toUpperCase().replace(/[^A-Z0-9]/g,'');
-    const key=(a,p)=>{a=norm(a);p=norm(p);return a&&p.length>=5?a+'|'+p.slice(0,5):''};
-    const k=key(row[sh.ataCol],row[sh.partCol]);
-    if(k){const batch=writeBatch(firestore);batch.set(ref,packSheet(sh));
-     for(const targetName of ['FAA','ECAA','EASA','GACA']){
-      const tr=sheetRef(targetName),ts=await getDoc(tr);if(!ts.exists())continue;const t=unpackSheet(ts.data());let changed=false;
-      for(const r of t.rows){if(key(r[t.ataCol],r[t.partCol])!==k)continue;
-       for(const field of ['NOTE','STATUS 1','STATUS 2','AIRCRAFT TYPE','OWNER','COMPETENCY DATE FOR ID 19910','COMPETENCY DATE FOR ID 29582']){
-        const a=sh.headers.indexOf(field),z=t.headers.indexOf(field);if(a>=0&&z>=0){r[z]=row[a];changed=true}
-       }
-      }if(changed)batch.set(tr,packSheet(t));
-     }await batch.commit();return {ok:true};
-    }
-   }
-  }
-  await setDoc(ref,packSheet(sh));return {ok:true};
- }
- if(path==='settings'){
-  if(!admin)throw Error('Admin only');const y=Number(b.years);
-  if(!Number.isInteger(y)||y<1||y>20)throw Error('Invalid years');
-  await setDoc(doc(firestore,'folderController_settings','global'),{years:y});return {ok:true};
- }
- throw Error('Unknown operation');
-}
-function date(v){const d=new Date(String(v||'').slice(0,10)+'T00:00:00');return isNaN(d)?null:d}function plus(v,y){const d=date(v);if(!d)return null;const yy=d.getFullYear()+y,mm=d.getMonth(),dd=Math.min(d.getDate(),new Date(yy,mm+1,0).getDate());return new Date(yy,mm,dd)}function diff(d){if(!d)return null;const t=new Date();t.setHours(0,0,0,0);return Math.round((d-t)/86400000)}function compute(s,r){for(const id of ['19910','29582']){const a=idx(s,'COMPETENCY DATE FOR ID '+id),b=idx(s,'COMPETENCY DATE FOR ID '+id+' COUNT DOWN');if(a>=0&&b>=0)r[b]=diff(plus(r[a],years))??''}for(const [a,b,y] of [['INSPECTOR PROFICIENCY DATE DD/MM/YY','INSPECTOR PROFICIENCY COUNTDOWN (1 YR)',1],['SELF EVALUATION DATE','SELF EVALUATION COUNTDOWN (2 YR)',2]]){const i=idx(s,a),j=idx(s,b);if(i>=0&&j>=0)r[j]=diff(plus(r[i],y))??''}}
-async function load(){me=await api('me');$('identity').textContent=me.employeeId+' · '+me.name+' ('+me.role+')';document.querySelectorAll('.adminonly').forEach(x=>x.classList.toggle('hidden',me.role!=='admin'));$('login').classList.add('hidden');$('app').classList.remove('hidden');const state=await api('state');db=state.sheets;years=state.years;for(const s of Object.values(db))s.rows.forEach(r=>compute(s,r));nav();render()}
-function nav(){$('sheetNav').innerHTML=Object.keys(db).filter(n=>n!=='__archive').map(n=>`<button class="nav" data-view="${esc(n)}">▤ ${esc(n)} (${db[n].rows.length})</button>`).join('');document.querySelectorAll('.nav').forEach(b=>b.onclick=()=>{view=b.dataset.view;page=0;search='';filters={};render()})}function m(label,n){return `<div class="metric"><small>${esc(label)}</small><b>${n}</b></div>`}function bar(label,n,max){return `<div class="bar"><span>${esc(label)}</span><div class="track"><div class="fill" style="width:${max?100*n/max:0}%"></div></div><b>${n}</b></div>`}function countdown(r,s){return [diff(plus(r[idx(s,'INSPECTOR PROFICIENCY DATE DD/MM/YY')],1)),diff(plus(r[idx(s,'SELF EVALUATION DATE')],2)),...['19910','29582'].map(id=>diff(plus(r[idx(s,'COMPETENCY DATE FOR ID '+id)],years)))]}
-function render(){if(!db[view]&&!['dashboard','alerts','followups','settings','users','password'].includes(view))view='dashboard';$('title').textContent=view;document.querySelectorAll('.nav').forEach(b=>b.classList.toggle('active',b.dataset.view===view));if(view==='password'){passwordView();return}if(view==='users'){usersView();return}if(view==='settings'){settingsView();return}if(view==='dashboard'){const f=db.FAA;if(!f){$('view').textContent='No sheet data imported yet.';return}let expired=0,soon=0;for(const n of ['FAA','ECAA','EASA','GACA'])for(const r of (db[n]?.rows||[])){const ds=countdown(r,db[n]);if(ds.some(d=>d!==null&&d<0))expired++;else if(ds.some(d=>d!==null&&d<=30))soon++}const done=f.rows.filter(r=>/COMPLETE/i.test(r[idx(f,'STATUS 1')]||'')).length;$('view').innerHTML=`<div class="metrics">${m('FAA folders',f.rows.length)}${m('FAA completed',done)}${m('Expired checks',expired)}${m('Due within 30 days',soon)}${m('Active sheets',Object.keys(db).filter(x=>x!=='__archive').length)}</div><div class="grid"><div class="card"><div class="head">FAA Folder progress</div><div class="body">${['STATUS 1','STATUS 2'].map(field=>{const i=idx(f,field),counts={};for(const r of f.rows){const v=String(r[i]??'').trim()||'(Blank)';counts[v]=(counts[v]||0)+1}return `<h3>${field}</h3>`+Object.entries(counts).sort((a,b)=>b[1]-a[1]).map(([v,n])=>bar(v,n,f.rows.length)).join('')}).join('')}</div></div><div class="card"><div class="head">Capability lists</div><div class="body">${['FAA','ECAA','EASA','GACA'].map(n=>bar(n,db[n]?.rows.length||0,Math.max(...['FAA','ECAA','EASA','GACA'].map(x=>db[x]?.rows.length||0)))).join('')}</div></div></div>`;return}
-const name=db[view]?view:'FAA',s=db[name];if(!s){$('view').textContent='No data';return}let rows=s.rows.map((r,i)=>({r,i}));if(view==='alerts')rows=rows.filter(o=>countdown(o.r,s).some(n=>n!==null&&n<=30));if(view==='followups')rows=rows.filter(o=>o.r[idx(s,'FOLLOW-UP STATUS')]||o.r[idx(s,'NEXT FOLLOW-UP DATE')]);if(search)rows=rows.filter(o=>o.r.join(' ').toLowerCase().includes(search));rows=rows.filter(o=>Object.entries(filters).every(([i,v])=>String(o.r[i]??'').toLowerCase().includes(v.toLowerCase())));const shown=rows.slice(page*35,(page+1)*35);$('view').innerHTML=`<div class="tools"><input class="field" id="search" placeholder="Search all columns" value="${esc(search)}">${me.role!=='viewer'?'<button class="btn" id="add">+ Add row</button>':''}</div><div class="card"><div class="head">${esc(name)} · ${rows.length} records</div><div class="scroll"><table><thead><tr>${s.headers.map((h,i)=>`<th>${esc(h)}<br><input class="field colfilter" data-i="${i}" placeholder="Filter" value="${esc(filters[i]||'')}"></th>`).join('')}<th>Action</th></tr></thead><tbody>${shown.map(o=>`<tr>${s.headers.map((h,i)=>`<td>${esc(o.r[i])}</td>`).join('')}<td>${me.role!=='viewer'?`<button class="btn secondary" data-edit="${o.i}">Edit</button>`:''}</td></tr>`).join('')||'<tr><td>No matching records</td></tr>'}</tbody></table></div><div class="pager">${rows.length?page*35+1:0}–${Math.min(rows.length,(page+1)*35)} of ${rows.length} <button class="btn secondary" id="prev" ${page===0?'disabled':''}>‹</button><button class="btn secondary" id="next" ${(page+1)*35>=rows.length?'disabled':''}>›</button></div></div>`;$('search').oninput=e=>{search=e.target.value.toLowerCase();page=0;render();$('search').focus();$('search').setSelectionRange(search.length,search.length)};document.querySelectorAll('.colfilter').forEach(b=>b.oninput=()=>{const i=b.dataset.i,p=b.selectionStart;filters[i]=b.value;page=0;render();const q=document.querySelector(`.colfilter[data-i="${i}"]`);q.focus();q.setSelectionRange(p,p)});document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>open(name,+b.dataset.edit));$('prev').onclick=()=>{page--;render()};$('next').onclick=()=>{page++;render()};if($('add'))$('add').onclick=()=>open(name,-1)}
-function open(name,i){edit={name,i};const s=db[name],r=i<0?[]:s.rows[i];$('modalTitle').textContent=(i<0?'Add':'Edit')+' · '+name;$('modalBody').innerHTML=s.headers.map((h,j)=>`<div class="group"><label>${esc(h)}</label><input class="field" data-col="${j}" ${/DATE/i.test(h)&&!/COUNT/i.test(h)?'type="date"':''} ${/COUNT\s*DOWN/i.test(h)?'readonly':''} value="${esc(r[j]||'')}"></div>`).join('');$('delete').classList.toggle('hidden',i<0);$('modalbg').classList.add('show')}function close(){edit=null;$('modalbg').classList.remove('show')}async function saveEdit(){if(!edit)return;const {name,i}=edit,s=db[name],r=i<0?Array(s.headers.length).fill(''):[...s.rows[i]];document.querySelectorAll('#modalBody [data-col]').forEach(x=>{if(!x.readOnly)r[+x.dataset.col]=x.value});try{await api('save-row',{sheet:name,index:i,row:r});close();await load()}catch(e){alert(e.message)}}async function deleteEdit(){if(!edit||edit.i<0||!confirm('Delete this row?'))return;try{await api('delete-row',{sheet:edit.name,index:edit.i});close();await load()}catch(e){alert(e.message)}}
-function passwordView(){$('view').innerHTML=`<div class="card" style="max-width:490px"><div class="head">Change password</div><form class="body" id="changeForm"><input class="field" id="currentPw" type="password" placeholder="Current password" required style="display:block;width:100%;margin-bottom:10px"><input class="field" id="newPw" type="password" placeholder="New password (12+ characters)" minlength="12" required style="display:block;width:100%;margin-bottom:10px"><button class="btn">Save new password</button></form></div>`;$('changeForm').onsubmit=async e=>{e.preventDefault();try{await api('change-password',{currentPassword:$('currentPw').value,newPassword:$('newPw').value});me.forceChange=false;view='dashboard';await load()}catch(e){alert(e.message)}}}
-async function usersView(){try{const v=await api('users');$('view').innerHTML=`<div class="card"><div class="head">User Controller · Employee ID accounts</div><div class="body"><div class="tools"><input class="field" id="uId" inputmode="numeric" placeholder="Employee ID"><input class="field" id="uName" placeholder="Full name"><input class="field" id="uPass" type="password" placeholder="Initial/reset password (12+)"><select class="field" id="uRole"><option>viewer</option><option>editor</option><option>admin</option></select><label><input id="uActive" type="checkbox" checked> Active</label><button class="btn" id="uSave">Save user</button></div><p class="muted">Password changes are optional. Existing users: leave password blank. Admin password reset requires Firebase Console or trusted Admin SDK on Spark.</p><div class="scroll"><table><tr><th>Employee ID</th><th>Name</th><th>Role</th><th>Active</th><th>Action</th></tr>${v.users.map(u=>`<tr><td>${esc(u.employeeId)}</td><td>${esc(u.name)}</td><td>${esc(u.role)}</td><td>${u.active?'Yes':'No'}</td><td><button class="btn secondary" data-user="${esc(u.employeeId)}">Select</button></td></tr>`).join('')}</table></div></div></div>`;$('uSave').onclick=async()=>{try{await api('save-user',{employeeId:$('uId').value,name:$('uName').value,password:$('uPass').value,role:$('uRole').value,active:$('uActive').checked});usersView()}catch(e){alert(e.message)}};document.querySelectorAll('[data-user]').forEach(b=>b.onclick=()=>{const u=v.users.find(x=>x.employeeId===b.dataset.user);$('uId').value=u.employeeId;$('uName').value=u.name;$('uRole').value=u.role;$('uActive').checked=u.active;$('uPass').value=''})}catch(e){alert(e.message)}}
-function settingsView(){$('view').innerHTML=`<div class="card"><div class="head">Admin settings</div><div class="body"><label>Competency validity (years) <input class="field" id="years" type="number" min="1" max="20" value="${years}"></label> <button class="btn" id="setYears">Save</button></div></div>`;$('setYears').onclick=async()=>{try{await api('settings',{years:+$('years').value});await load();view='settings';render()}catch(e){alert(e.message)}}}
-$('loginForm').onsubmit=async e=>{e.preventDefault();try{await api('login',{employeeId:$('employeeId').value,password:$('password').value});await load()}catch(e){$('loginError').textContent=e.message}};$('refresh').onclick=()=>load().catch(e=>alert(e.message));$('logout').onclick=async()=>{await signOut(auth);me=null;db={};$('app').classList.add('hidden');$('login').classList.remove('hidden');$('password').value=''};$('save').onclick=saveEdit;$('delete').onclick=deleteEdit;$('cancel').onclick=close;$('modalbg').onclick=e=>{if(e.target===$('modalbg'))close()};
-</script></body></html>
+<!doctype html>
+<html lang="en">
+    <head><meta name="MSRAI_Label_c3feb43e-95d4-42a1-ae97-85d136991a95_AI_Disclosure" content="Made with AI">
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width,initial-scale=1">
+        <title>Folder Controller</title>
+        <style>
+            :root {
+                font: 13px system-ui,Arial;
+                color: #e2e8f0;
+                background: #080e1c
+            }
+
+            * {
+                box-sizing: border-box
+            }
+
+            body {
+                margin: 0
+            }
+
+            button,input,select {
+                font: inherit
+            }
+
+            button {
+                cursor: pointer
+            }
+
+            .app {
+                display: flex;
+                min-height: 100vh
+            }
+
+            aside {
+                width: 225px;
+                background: #0e1728;
+                border-right: 1px solid #29374f;
+                padding: 18px 10px;
+                flex-shrink: 0
+            }
+
+            aside h2 {
+                color: #60a5fa;
+                font-size: 18px
+            }
+
+            .nav {
+                display: block;
+                width: 100%;
+                padding: 11px;
+                text-align: left;
+                color: #cbd5e1;
+                border: 0;
+                background: none;
+                border-radius: 8px
+            }
+
+            .nav.active,.nav:hover {
+                background: #1e3352;
+                color: #93c5fd
+            }
+
+            main {
+                min-width: 0;
+                flex: 1
+            }
+
+            header {
+                padding: 17px 22px;
+                border-bottom: 1px solid #29374f;
+                background: #0e1728;
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                gap: 8px
+            }
+
+            .content {
+                padding: 18px
+            }
+
+            .metrics {
+                display: grid;
+                grid-template-columns: repeat(5,minmax(0,1fr));
+                gap: 12px
+            }
+
+            .metric,.card {
+                border: 1px solid #2b3a53;
+                background: #111b2d;
+                border-radius: 11px;
+                margin-bottom: 15px
+            }
+
+            .metric {
+                padding: 16px;
+                border-left: 3px solid #3b82f6
+            }
+
+            .metric b {
+                font-size: 27px;
+                display: block;
+                margin-top: 7px
+            }
+
+            .metric small,.muted {
+                color: #94a3b8
+            }
+
+            .grid {
+                display: grid;
+                grid-template-columns: 1fr 1fr;
+                gap: 14px
+            }
+
+            .head {
+                padding: 15px;
+                border-bottom: 1px solid #29374f;
+                font-weight: 700
+            }
+
+            .body {
+                padding: 15px
+            }
+
+            .bar {
+                display: flex;
+                align-items: center;
+                gap: 10px;
+                margin: 12px 0
+            }
+
+            .bar span {
+                width: 155px;
+                overflow-wrap: anywhere
+            }
+
+            .track {
+                flex: 1;
+                background: #1d2b43;
+                border-radius: 9px;
+                height: 12px;
+                overflow: hidden
+            }
+
+            .fill {
+                background: #3b82f6;
+                height: 100%
+            }
+
+            .bar b {
+                width: 40px;
+                text-align: right
+            }
+
+            .tools {
+                display: flex;
+                gap: 8px;
+                flex-wrap: wrap;
+                margin-bottom: 14px
+            }
+
+            .field {
+                border: 1px solid #334661;
+                background: #111b2d;
+                color: #e2e8f0;
+                border-radius: 7px;
+                padding: 9px;
+                min-width: 0;
+                max-width: 100%
+            }
+
+            .btn {
+                background: #2563eb;
+                color: white;
+                border: 1px solid #2563eb;
+                border-radius: 7px;
+                padding: 9px 12px
+            }
+
+            .btn.secondary {
+                background: #16233a;
+                border-color: #334661
+            }
+
+            .btn.red {
+                background: #7f1d1d;
+                border-color: #991b1b
+            }
+
+            .scroll {
+                overflow: auto;
+                max-height: 65vh
+            }
+
+            table {
+                border-collapse: collapse;
+                min-width: 950px;
+                width: 100%
+            }
+
+            th {
+                position: sticky;
+                top: 0;
+                background: #1b2941;
+                text-align: left;
+                padding: 10px;
+                white-space: nowrap;
+                color: #cbd5e1;
+                font-size: 11px
+            }
+
+            td {
+                padding: 10px;
+                border-top: 1px solid #29374f;
+                max-width: 270px;
+                overflow-wrap: anywhere
+            }
+
+            .colfilter {
+                width: 125px;
+                margin-top: 6px;
+                padding: 6px
+            }
+
+            .pager {
+                padding: 12px;
+                display: flex;
+                justify-content: flex-end;
+                align-items: center;
+                gap: 10px
+            }
+
+            .modalbg {
+                display: none;
+                position: fixed;
+                inset: 0;
+                background: #000b;
+                align-items: center;
+                justify-content: center;
+                padding: 14px;
+                z-index: 5
+            }
+
+            .modalbg.show {
+                display: flex
+            }
+
+            .modal {
+                width: min(850px,100%);
+                max-height: 95vh;
+                display: flex;
+                flex-direction: column;
+                background: #111b2d;
+                border: 1px solid #334661;
+                border-radius: 12px
+            }
+
+            .modalbody {
+                overflow: auto;
+                display: grid;
+                grid-template-columns: 1fr 1fr;
+                gap: 12px;
+                padding: 18px
+            }
+
+            .group {
+                display: flex;
+                flex-direction: column;
+                gap: 5px
+            }
+
+            .group label {
+                color: #94a3b8;
+                font-size: 11px
+            }
+
+            .modalfoot {
+                padding: 13px;
+                display: flex;
+                justify-content: flex-end;
+                gap: 8px;
+                border-top: 1px solid #29374f
+            }
+
+            .note {
+                background: #14253c;
+                border: 1px solid #2c4767;
+                padding: 12px;
+                border-radius: 8px;
+                margin-bottom: 14px;
+                color: #a7bdd7
+            }
+
+            .hidden {
+                display: none!important
+            }
+
+            .login {
+                max-width: 390px;
+                margin: 10vh auto;
+                background: #111b2d;
+                border: 1px solid #334661;
+                border-radius: 12px;
+                padding: 28px
+            }
+
+            .login .field {
+                display: block;
+                width: 100%;
+                margin: 10px 0
+            }
+
+            .login .btn {
+                width: 100%
+            }
+
+            @media(max-width: 750px) {
+                .app {
+                    display:block
+                }
+
+                aside {
+                    width: auto
+                }
+
+                .metrics {
+                    grid-template-columns: repeat(2,1fr)
+                }
+
+                .grid,.modalbody {
+                    grid-template-columns: 1fr
+                }
+
+                .content {
+                    padding: 12px
+                }
+            }
+        </style>
+    </head>
+    <body>
+        <div id="login" class="login">
+            <h2>▣ Folder Controller</h2>
+            <p class="muted">Employee ID and password</p>
+            <form id="loginForm">
+                <input class="field" id="employeeId" inputmode="numeric" placeholder="Employee ID" required>
+                <input class="field" id="password" type="password" placeholder="Password" required>
+                <button class="btn">Sign in</button>
+            </form>
+            <p id="loginError" style="color:#fda4af"></p>
+        </div>
+        <div class="app hidden" id="app">
+            <aside>
+                <h2>▣ Folder Controller</h2>
+                <p class="muted">MRO Capability</p>
+                <button class="nav" data-view="dashboard">▦ Dashboard</button>
+                <button class="nav" data-view="alerts">⚠ Expiry alerts</button>
+                <button class="nav" data-view="followups">◷ Follow-up tracker</button>
+                <button class="nav" data-view="mine">▣ My Assigned Rows</button>
+                <button class="nav adminonly" data-view="users">♙ User controller</button>
+                <button class="nav adminonly" data-view="settings">⚙ Admin settings</button>
+                <button class="nav" data-view="password">🔑 Change password</button>
+                <p class="muted">SHEETS</p>
+                <div id="sheetNav"></div>
+            </aside>
+            <main>
+                <header>
+                    <h2 id="title">Dashboard</h2>
+                    <div>
+                        <span class="muted" id="identity"></span>
+                        <button class="btn secondary" id="refresh">Refresh</button>
+                        <button class="btn secondary" id="logout">Log out</button>
+                    </div>
+                </header>
+                <div class="content">
+                    <div class="note">Changes save to the shared Firestore database. Countdown values calculate automatically from dates.</div>
+                    <div id="view"></div>
+                </div>
+            </main>
+        </div>
+        <div class="modalbg" id="modalbg">
+            <div class="modal">
+                <div class="head" id="modalTitle"></div>
+                <div class="modalbody" id="modalBody"></div>
+                <div class="modalfoot">
+                    <button class="btn red" id="delete">Delete</button>
+                    <button class="btn secondary" id="cancel">Cancel</button>
+                    <button class="btn" id="save">Save</button>
+                </div>
+            </div>
+        </div>
+        <script type="module">
+            import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
+            import {getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, updatePassword, reauthenticateWithCredential, EmailAuthProvider, signOut} from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js';
+            import {getFirestore, doc, getDoc, getDocs, collection, setDoc, writeBatch} from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
+            const firebaseConfig = {
+                "apiKey": "AIzaSyBmVe4COOYoXIFuHTBppL2cm8vY78aLaek",
+                "authDomain": "protrack-e9960.firebaseapp.com",
+                "projectId": "protrack-e9960",
+                "storageBucket": "protrack-e9960.firebasestorage.app",
+                "messagingSenderId": "796146110275",
+                "appId": "1:796146110275:web:d0b8775340b1b1245629f6",
+                "measurementId": "G-RK0L1BP5TN"
+            };
+            const app = initializeApp(firebaseConfig)
+              , auth = getAuth(app)
+              , firestore = getFirestore(app);
+            const employeeEmail = id => String(id) + '@users.foldercontroller.example';
+            const profileRef = uid => doc(firestore, 'folderController_profiles', uid);
+            const sheetRef = name => doc(firestore, 'folderController_sheets', name);
+            const unpackSheet = d => ({
+                ...d,
+                rows: (d.rows || []).map(r => Array.isArray(r) ? r : (r && Array.isArray(r.c) ? r.c : []))
+            });
+            const packSheet = d => ({
+                ...d,
+                rows: (d.rows || []).map(r => Array.isArray(r) ? {
+                    c: r
+                } : r)
+            });
+            const $ = id => document.getElementById(id)
+              , esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({
+                '&': '&amp;',
+                '<': '&lt;',
+                '>': '&gt;',
+                '"': '&quot;',
+                '\'': '&#39;'
+            }[c]))
+              , idx = (s, n) => s.headers.findIndex(h => String(h).toUpperCase().replace(/[^A-Z0-9]/g, '') === n.toUpperCase().replace(/[^A-Z0-9]/g, ''));
+            let db = {}
+              , me = null
+              , years = 1
+              , view = 'dashboard'
+              , page = 0
+              , search = ''
+              , filters = {}
+              , edit = null;
+            async function api(path, b={}) {
+                const current = auth.currentUser;
+                if (path === 'login') {
+                    if (!/^\d{3,12}$/.test(String(b.employeeId || '')))
+                        throw Error('Invalid employee ID');
+                    const c = await signInWithEmailAndPassword(auth, employeeEmail(b.employeeId), b.password);
+                    const p = await getDoc(profileRef(c.user.uid));
+                    if (!p.exists() || p.data().active !== true) {
+                        await signOut(auth);
+                        throw Error('Account not authorized or disabled')
+                    }
+                    return {
+                        ok: true
+                    };
+                }
+                if (!current)
+                    throw Error('Please sign in');
+                const p = await getDoc(profileRef(current.uid));
+                if (!p.exists() || p.data().active !== true)
+                    throw Error('Account disabled');
+                const u = p.data()
+                  , admin = u.role === 'admin'
+                  , editor = admin || u.role === 'editor';
+                if (path === 'me')
+                    return {
+                        employeeId: u.employeeId,
+                        name: u.name,
+                        role: u.role,
+                        forceChange: u.forceChange === true
+                    };
+                if (path === 'change-password') {
+                    if (!b.newPassword || b.newPassword.length < 12)
+                        throw Error('Use at least 12 characters');
+                    await reauthenticateWithCredential(current, EmailAuthProvider.credential(current.email, b.currentPassword));
+                    await updatePassword(current, b.newPassword);
+                    await setDoc(profileRef(current.uid), {
+                        forceChange: false
+                    }, {
+                        merge: true
+                    });
+                    return {
+                        ok: true
+                    };
+                }
+
+                if (path === 'state') {
+                    const snaps = await getDocs(collection(firestore, 'folderController_sheets'))
+                      , sheets = {};
+                    snaps.forEach(x => sheets[x.id] = unpackSheet(x.data()));
+                    const setting = await getDoc(doc(firestore, 'folderController_settings', 'global'));
+                    return {
+                        sheets,
+                        years: setting.exists() ? setting.data().years || 1 : 1
+                    };
+                }
+                if (path === 'users') {
+                    if (!admin)
+                        throw Error('Admin only');
+                    const all = await getDocs(collection(firestore, 'folderController_profiles'));
+                    return {
+                        users: all.docs.map(x => ({
+                            uid: x.id,
+                            ...x.data()
+                        }))
+                    };
+                }
+                if (path === 'save-user') {
+                    if (!admin)
+                        throw Error('Admin only');
+                    const id = String(b.employeeId || '');
+                    if (!/^\d{3,12}$/.test(id) || !['admin', 'editor', 'viewer'].includes(b.role) || !String(b.name || '').trim())
+                        throw Error('Invalid employee details');
+                    const profiles = await getDocs(collection(firestore, 'folderController_profiles'));
+                    const existing = profiles.docs.find(x => x.data().employeeId === id);
+                    if (existing) {
+                        if (b.password)
+                            throw Error('Admin password reset is not supported on Spark. Use Firebase Console or a trusted Admin SDK.');
+                        if (existing.id === current.uid && (b.role !== 'admin' || b.active === false))
+                            throw Error('Cannot demote or disable yourself');
+                        await setDoc(profileRef(existing.id), {
+                            name: b.name,
+                            role: b.role,
+                            active: b.active !== false
+                        }, {
+                            merge: true
+                        });
+                        return {
+                            ok: true
+                        };
+                    }
+                    if (!b.password || b.password.length < 12)
+                        throw Error('Initial password must have at least 12 characters');
+                    const secondary = initializeApp(firebaseConfig, 'new-user-' + Date.now());
+                    const secondaryAuth = getAuth(secondary);
+                    try {
+                        const credential = await createUserWithEmailAndPassword(secondaryAuth, employeeEmail(id), b.password);
+                        await setDoc(profileRef(credential.user.uid), {
+                            employeeId: id,
+                            name: b.name,
+                            role: b.role,
+                            active: b.active !== false,
+                            forceChange: false
+                        });
+                        await signOut(secondaryAuth);
+                    } finally {
+                        await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js').then(m => m.deleteApp(secondary)).catch( () => {}
+                        )
+                    }
+                    return {
+                        ok: true
+                    };
+                }
+                if (!editor)
+                    throw Error('Read-only account');
+                if (path === 'save-row' || path === 'delete-row') {
+                    const name = b.sheet
+                      , i = b.index;
+                    if (!['FILL SHEET', 'FAA', 'ECAA', 'EASA', 'GACA'].includes(name) || !Number.isInteger(i))
+                        throw Error('Invalid sheet or row');
+                    const ref = sheetRef(name)
+                      , snap = await getDoc(ref);
+                    if (!snap.exists())
+                        throw Error('Sheet missing');
+                    const sh = unpackSheet(snap.data());
+                    if (i < (path === 'save-row' ? -1 : 0) || i >= sh.rows.length && i !== -1)
+                        throw Error('Invalid row index');
+                    if (path === 'delete-row')
+                        sh.rows.splice(i, 1);
+                    else {
+                        const row = b.row.slice(0, sh.headers.length);
+                        while (row.length < sh.headers.length)
+                            row.push('');
+                        sh.headers.forEach( (h, j) => {
+                            if (/COUNT\s*DOWN/i.test(h))
+                                row[j] = ''
+                        }
+                        );
+                        if (i === -1)
+                            sh.rows.push(row);
+                        else
+                            sh.rows[i] = row;
+                        if (name === 'FILL SHEET') {
+                            const norm = v => String(v ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+                            const key = (a, p) => {
+                                a = norm(a);
+                                p = norm(p);
+                                return a && p.length >= 5 ? a + '|' + p.slice(0, 5) : ''
+                            }
+                            ;
+                            const k = key(row[sh.ataCol], row[sh.partCol]);
+                            if (k) {
+                                const batch = writeBatch(firestore);
+                                batch.set(ref, packSheet(sh));
+                                for (const targetName of ['FAA', 'ECAA', 'EASA', 'GACA']) {
+                                    const tr = sheetRef(targetName)
+                                      , ts = await getDoc(tr);
+                                    if (!ts.exists())
+                                        continue;
+                                    const t = unpackSheet(ts.data());
+                                    let changed = false;
+                                    for (const r of t.rows) {
+                                        if (key(r[t.ataCol], r[t.partCol]) !== k)
+                                            continue;
+                                        for (const field of ['NOTE', 'STATUS 1', 'STATUS 2', 'AIRCRAFT TYPE', 'OWNER', 'COMPETENCY DATE FOR ID 19910', 'COMPETENCY DATE FOR ID 29582']) {
+                                            const a = sh.headers.indexOf(field)
+                                              , z = t.headers.indexOf(field);
+                                            if (a >= 0 && z >= 0) {
+                                                r[z] = row[a];
+                                                changed = true
+                                            }
+                                        }
+                                    }
+                                    if (changed)
+                                        batch.set(tr, packSheet(t));
+                                }
+                                await batch.commit();
+                                return {
+                                    ok: true
+                                };
+                            }
+                        }
+                    }
+                    await setDoc(ref, packSheet(sh));
+                    return {
+                        ok: true
+                    };
+                }
+                if (path === 'settings') {
+                    if (!admin)
+                        throw Error('Admin only');
+                    const y = Number(b.years);
+                    if (!Number.isInteger(y) || y < 1 || y > 20)
+                        throw Error('Invalid years');
+                    await setDoc(doc(firestore, 'folderController_settings', 'global'), {
+                        years: y
+                    });
+                    return {
+                        ok: true
+                    };
+                }
+                throw Error('Unknown operation');
+            }
+            function date(v) {
+                const d = new Date(String(v || '').slice(0, 10) + 'T00:00:00');
+                return isNaN(d) ? null : d
+            }
+            function plus(v, y) {
+                const d = date(v);
+                if (!d)
+                    return null;
+                const yy = d.getFullYear() + y
+                  , mm = d.getMonth()
+                  , dd = Math.min(d.getDate(), new Date(yy,mm + 1,0).getDate());
+                return new Date(yy,mm,dd)
+            }
+            function diff(d) {
+                if (!d)
+                    return null;
+                const t = new Date();
+                t.setHours(0, 0, 0, 0);
+                return Math.round((d - t) / 86400000)
+            }
+            function compute(s, r) {
+                for (const id of ['19910', '29582']) {
+                    const a = idx(s, 'COMPETENCY DATE FOR ID ' + id)
+                      , b = idx(s, 'COMPETENCY DATE FOR ID ' + id + ' COUNT DOWN');
+                    if (a >= 0 && b >= 0)
+                        r[b] = diff(plus(r[a], years)) ?? ''
+                }
+                for (const [a,b,y] of [['INSPECTOR PROFICIENCY DATE DD/MM/YY', 'INSPECTOR PROFICIENCY COUNTDOWN (1 YR)', 1], ['SELF EVALUATION DATE', 'SELF EVALUATION COUNTDOWN (2 YR)', 2]]) {
+                    const i = idx(s, a)
+                      , j = idx(s, b);
+                    if (i >= 0 && j >= 0)
+                        r[j] = diff(plus(r[i], y)) ?? ''
+                }
+            }
+            async function load() {
+                me = await api('me');
+                $('identity').textContent = me.employeeId + ' · ' + me.name + ' (' + me.role + ')';
+                document.querySelectorAll('.adminonly').forEach(x => x.classList.toggle('hidden', me.role !== 'admin'));
+                $('login').classList.add('hidden');
+                $('app').classList.remove('hidden');
+                const state = await api('state');
+                db = state.sheets;
+                years = state.years;
+                for (const s of Object.values(db))
+                    s.rows.forEach(r => compute(s, r));
+                try{const d=await getDoc(doc(firestore,'folderController_settings','dashboard'));if(d.exists()&&Array.isArray(d.data().sheets))dashboardSheets=d.data().sheets}catch(e){}
+                if(me.role==='admin'){directory().then(()=>{if(db[view])render()}).catch(()=>{})}
+                nav();
+                render()
+            }
+            function nav() {
+                $('sheetNav').innerHTML = Object.keys(db).filter(n => n !== '__archive').map(n => `<button class="nav" data-view="${esc(n)}">▤ ${esc(n)} (${db[n].rows.length})</button>`).join('');
+                document.querySelectorAll('.nav').forEach(b => b.onclick = () => {
+                    view = b.dataset.view;
+                    page = 0;
+                    search = '';
+                    filters = {};
+                    selectedRows.clear();
+                    ataFilter='';
+                    render()
+                }
+                )
+            }
+            function m(label, n) {
+                return `<div class="metric"><small>${esc(label)}</small><b>${n}</b></div>`
+            }
+            function bar(label, n, max) {
+                return `<div class="bar"><span>${esc(label)}</span><div class="track"><div class="fill" style="width:${max ? 100 * n / max : 0}%"></div></div><b>${n}</b></div>`
+            }
+            function countdown(r, s) {
+                return [diff(plus(r[idx(s, 'INSPECTOR PROFICIENCY DATE DD/MM/YY')], 1)), diff(plus(r[idx(s, 'SELF EVALUATION DATE')], 2)), ...['19910', '29582'].map(id => diff(plus(r[idx(s, 'COMPETENCY DATE FOR ID ' + id)], years)))]
+            }
+
+            const REQUIRED_COLUMNS = ['SELF EVALUATION DATE','SELF EVALUATION COUNTDOWN (2 YR)','INSPECTOR PROFICIENCY DATE DD/MM/YY','INSPECTOR PROFICIENCY COUNTDOWN (1 YR)','INSPECTOR ID','COMPETENCY DATE FOR ID 19910','COMPETENCY DATE FOR ID 19910 COUNT DOWN','COMPETENCY DATE FOR ID 29582','COMPETENCY DATE FOR ID 29582 COUNT DOWN'];
+            const SHEETS=['FAA','ECAA','EASA','GACA','FILL SHEET'];
+            const COUNT_FIELD=h=>/COUNT\s*DOWN/i.test(h);
+            let dashboardSheets=['FAA'],selectedRows=new Set(),userDirectory=[];
+            const activeSheets=()=>SHEETS.filter(n=>db[n]);
+            function ensureColumns(s){let changed=false;for(const h of REQUIRED_COLUMNS){if(idx(s,h)<0){s.headers.push(h);s.rows.forEach(r=>r.push(''));changed=true}}for(const r of s.rows)while(r.length<s.headers.length)r.push('');return changed}
+            async function saveWhole(name,s){await setDoc(sheetRef(name),packSheet(s))}
+            async function migrateColumns(){if(me.role!=='admin')throw Error('Admin only');if(!confirm('Add missing tracking columns to all five sheets? Existing values will be preserved.'))return;for(const name of activeSheets()){const s=db[name];if(ensureColumns(s))await saveWhole(name,s)}alert('Tracking columns added.');await load();view='settings';render()}
+            async function directory(){const v=await api('users');userDirectory=v.users;return userDirectory}
+            function getAssigned(r,s){let i=idx(s,'ASSIGNED EMPLOYEE ID');return i>=0?String(r[i]||'').split(/[,;\s]+/).filter(Boolean):[]}
+            async function bulkSave(name,changes){const snap=await getDoc(sheetRef(name));if(!snap.exists())throw Error('Sheet missing');const s=unpackSheet(snap.data());for(const [i,row] of changes){if(i<0||i>=s.rows.length)throw Error('Row changed; refresh');s.rows[i]=row}await saveWhole(name,s)}
+            async function bulkAction(name){if(me.role==='viewer')return alert('Read only');if(!selectedRows.size)return alert('Select rows first');const s=db[name],column=$('bulkColumn').value,operation=$('bulkMode').value,text=$('bulkText').value,j=idx(s,column);if(j<0||COUNT_FIELD(column))return alert('Select an editable column');if(operation==='remove'&&!text)return alert('Enter the text to remove');const changes=[...selectedRows].map(i=>{const row=[...s.rows[i]],old=String(row[j]??'');row[j]=operation==='append'?old+text:operation==='prepend'?text+old:operation==='remove'?old.split(text).join(''):operation==='clear'?'':text;return [i,row]});if(!confirm(`Apply ${operation} to ${changes.length} rows in ${name}?`))return;await bulkSave(name,changes);selectedRows.clear();await load();view=name;render()}
+            async function assignRows(name){if(me.role==='viewer')return alert('Read only');if(!selectedRows.size)return alert('Select rows first');const id=$('manualAssignId').value.trim()||$('assignId').value;if(!/^\d{3,12}$/.test(id))return alert('Enter a valid employee ID');const s=db[name];let j=idx(s,'ASSIGNED EMPLOYEE ID');if(j<0){s.headers.push('ASSIGNED EMPLOYEE ID');s.rows.forEach(r=>r.push(''));j=s.headers.length-1}for(const i of selectedRows)s.rows[i][j]=id;if(!confirm(`Assign ${selectedRows.size} rows to employee ${id}?`))return;await saveWhole(name,s);selectedRows.clear();await load();view=name;render()}
+            const normalized=v=>String(v??'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+            const ataOf=(r,s)=>{const i=s.ataCol;return normalized(i>=0?r[i]:'')};
+            const partOf=(r,s)=>{const i=s.partCol;return normalized(i>=0?r[i]:'')};
+            const matchOf=(r,s)=>{const ata=ataOf(r,s),part=partOf(r,s);if(ata&&part.length>=5)return ata+part.slice(0,5);let i=idx(s,'MATCH KEY');return i>=0?normalized(r[i]):''};
+            let ataFilter='';
+            function uniqueAta(name){const s=db[name];return [...new Set(s.rows.map(r=>ataOf(r,s)).filter(Boolean))].sort()}
+            async function rebuildFill(){
+              if(me.role!=='admin')throw Error('Admin only');
+              const fill=db['FILL SHEET'];if(!fill)throw Error('FILL SHEET missing');
+              const existing=new Map();for(const r of fill.rows){const k=matchOf(r,fill);if(k&&!existing.has(k))existing.set(k,r)}
+              const combined=new Map();const counts={};
+              for(const name of ['FAA','ECAA','EASA','GACA']){
+                const sheet=db[name];if(!sheet)continue;let found=0;
+                for(const r of sheet.rows){const k=matchOf(r,sheet);if(!k)continue;found++;
+                  if(!combined.has(k))combined.set(k,{name,r,sheet,sources:[name]});
+                  else if(!combined.get(k).sources.includes(name))combined.get(k).sources.push(name);
+                }counts[name]=found;
+              }
+              const toAdd=[...combined].filter(([k])=>!existing.has(k));
+              const preview=`${combined.size} unique MATCH KEY values across regulatory sheets. ${toAdd.length} missing from FILL SHEET. ${existing.size} existing keyed FILL SHEET rows retained. Continue?`;
+              if(!confirm(preview))return;
+              const next={...fill,headers:[...fill.headers],rows:fill.rows.map(r=>[...r])};
+              if(idx(next,'MATCH KEY')<0){next.headers.push('MATCH KEY');next.rows.forEach(r=>r.push(''))}
+              if(idx(next,'FOUND ON SHEETS')<0){next.headers.push('FOUND ON SHEETS');next.rows.forEach(r=>r.push(''))}
+              for(const r of next.rows){const k=matchOf(r,next);if(!k)continue;const i=idx(next,'MATCH KEY'),j=idx(next,'FOUND ON SHEETS');r[i]=k;if(combined.has(k))r[j]=combined.get(k).sources.join(', ')}
+              for(const [k,entry] of toAdd){const {sheet,r,sources}=entry;const row=Array(next.headers.length).fill('');
+                for(let j=0;j<next.headers.length;j++){const h=next.headers[j],source=idx(sheet,h);if(source>=0&&source<r.length)row[j]=r[source]??''}
+                row[next.ataCol]=r[sheet.ataCol]??'';row[next.partCol]=r[sheet.partCol]??'';
+                row[idx(next,'MATCH KEY')]=k;row[idx(next,'FOUND ON SHEETS')]=sources.join(', ');
+                next.rows.push(row);
+              }
+              await saveWhole('FILL SHEET',next);
+              alert(`FILL SHEET synchronized: ${toAdd.length} new rows; ${next.rows.length} total. Existing rows preserved.`);
+              await load();view='FILL SHEET';render();
+            }
+            function statusBars(name){const s=db[name];return ['STATUS 1','STATUS 2'].map(field=>{const i=idx(s,field);if(i<0)return '';const counts={};for(const r of s.rows){const v=String(r[i]??'').trim()||'(Blank)';counts[v]=(counts[v]||0)+1}return `<h3>${esc(name)} · ${field}</h3>${Object.entries(counts).sort((a,b)=>b[1]-a[1]).map(([v,n])=>bar(v,n,s.rows.length)).join('')}`}).join('')}
+            async function newSettings(){
+             const opts=activeSheets().map(n=>`<option>${esc(n)}</option>`).join('');
+             $('view').innerHTML=`<div class="grid"><div class="card"><div class="head">01 · Dashboard Configuration</div><div class="body"><p class="muted">Choose sheets to show in dashboard status charts.</p>${activeSheets().map(n=>`<label style="display:block;margin:9px"><input type="checkbox" class="dashSheet" value="${esc(n)}" ${dashboardSheets.includes(n)?'checked':''}> ${esc(n)}</label>`).join('')}<button class="btn" id="saveDash">Save dashboard selection</button></div></div><div class="card"><div class="head">02 · Tracking & Countdown Columns</div><div class="body"><p>Ensure all requested dates, inspector ID, and automatic countdown fields exist on every sheet.</p><button class="btn" id="migrate">Add missing columns to all sheets</button><p class="muted">Existing rows and values are preserved.</p></div></div><div class="card"><div class="head">03 · Column Manager</div><div class="body"><select class="field" id="schemaSheet">${opts}</select><p><select class="field" id="schemaColumn"></select></p><input class="field" id="schemaName" placeholder="Column name"><div class="tools" style="margin-top:12px"><button class="btn" id="addColumn">Add</button><button class="btn secondary" id="renameColumn">Rename</button><button class="btn red" id="removeColumn">Remove</button></div><p class="muted">Matching columns and automatic countdown fields are protected from deletion.</p></div></div><div class="card"><div class="head">04 · FILL SHEET Master List</div><div class="body"><p>Collect every unique MATCH KEY from FAA, ECAA, EASA and GACA. Keep one FILL SHEET row per new key and preserve existing entered data.</p><button class="btn" id="rebuildFill">Synchronize missing rows</button><p class="muted">Existing duplicate FILL SHEET entries are not deleted automatically.</p></div></div><div class="card"><div class="head">05 · Validity Settings</div><div class="body"><label>Competency validity (years) <input class="field" id="years" type="number" min="1" max="20" value="${years}"></label> <button class="btn" id="setYears">Save</button></div></div></div>`;
+             $('saveDash').onclick=async()=>{dashboardSheets=[...document.querySelectorAll('.dashSheet:checked')].map(x=>x.value);if(!dashboardSheets.length)return alert('Choose at least one sheet');await setDoc(doc(firestore,'folderController_settings','dashboard'),{sheets:dashboardSheets});alert('Dashboard preference saved')};
+             $('migrate').onclick=()=>migrateColumns().catch(e=>alert(e.message));
+             $('rebuildFill').onclick=()=>rebuildFill().catch(e=>alert(e.message));
+             const update=()=>{$('schemaColumn').innerHTML=db[$('schemaSheet').value].headers.map((h,i)=>`<option value="${i}">${esc(h)}</option>`).join('')};$('schemaSheet').onchange=update;update();
+             async function modify(action){const name=$('schemaSheet').value,s=db[name],i=+$('schemaColumn').value,value=$('schemaName').value.trim();if(action!=='remove'&&(!value||s.headers.some((h,k)=>idx(s,value)>=0&&k!==i&&h.toUpperCase()===value.toUpperCase())))return alert('Enter a unique column name');if(action==='add'){if(idx(s,value)>=0)return alert('Already exists');s.headers.push(value);s.rows.forEach(r=>r.push(''))}else{if(i===s.ataCol||i===s.partCol||COUNT_FIELD(s.headers[i]))return alert('Protected column');if(!confirm(`${action} ${s.headers[i]} in ${name}?`))return;if(action==='rename')s.headers[i]=value;else{s.headers.splice(i,1);s.rows.forEach(r=>r.splice(i,1));if(s.ataCol>i)s.ataCol--;if(s.partCol>i)s.partCol--}}await saveWhole(name,s);await load();view='settings';render()}
+             $('addColumn').onclick=()=>modify('add').catch(e=>alert(e.message));$('renameColumn').onclick=()=>modify('rename').catch(e=>alert(e.message));$('removeColumn').onclick=()=>modify('remove').catch(e=>alert(e.message));
+             $('setYears').onclick=async()=>{try{await api('settings',{years:+$('years').value});await load();view='settings';render()}catch(e){alert(e.message)}};
+            }
+            function render() {
+                if (!db[view] && !['dashboard', 'alerts', 'followups', 'settings', 'users', 'password', 'mine'].includes(view))
+                    view = 'dashboard';
+                $('title').textContent = view;
+                document.querySelectorAll('.nav').forEach(b => b.classList.toggle('active', b.dataset.view === view));
+                if (view === 'password') {
+                    passwordView();
+                    return
+                }
+                if (view === 'users') {
+                    usersView();
+                    return
+                }
+                if (view === 'settings') {
+                    newSettings();
+                    return
+                }
+                if(view==='dashboard'){$('view').innerHTML=`<div class="metrics">${dashboardSheets.filter(n=>db[n]).map(n=>m(n+' rows',db[n].rows.length)).join('')}</div><div class="grid">${dashboardSheets.filter(n=>db[n]).map(n=>`<div class="card"><div class="head">${esc(n)} · Status 1 and Status 2</div><div class="body">${statusBars(n)}</div></div>`).join('')}</div>`;return}
+                if(view==='mine'){
+                 const mine=activeSheets().flatMap(name=>db[name].rows.map((r,i)=>({name,r,i,s:db[name]})).filter(x=>getAssigned(x.r,x.s).includes(String(me.employeeId))));
+                 $('view').innerHTML=`<div class="card"><div class="head">My Assigned Rows · ${mine.length} records</div><div class="scroll"><table><tr><th>Sheet</th><th>ATA</th><th>Part</th><th>Status 1</th><th>Status 2</th><th>Action</th></tr>${mine.map(x=>`<tr><td>${esc(x.name)}</td><td>${esc(x.r[x.s.ataCol])}</td><td>${esc(x.r[x.s.partCol])}</td><td>${esc(x.r[idx(x.s,'STATUS 1')])}</td><td>${esc(x.r[idx(x.s,'STATUS 2')])}</td><td><button class="btn secondary" data-mine="${esc(x.name)}:${x.i}">View</button></td></tr>`).join('')}</table></div></div>`;document.querySelectorAll('[data-mine]').forEach(b=>b.onclick=()=>{const [name,i]=b.dataset.mine.split(':');view=name;page=Math.floor(+i/35);render()});return;
+                }
+                const name = db[view] ? view : 'FAA'
+                  , s = db[name];
+                if (!s) {
+                    $('view').textContent = 'No data';
+                    return
+                }
+                let rows = s.rows.map( (r, i) => ({
+                    r,
+                    i
+                }));
+                if (view === 'alerts')
+                    rows = rows.filter(o => countdown(o.r, s).some(n => n !== null && n <= 30));
+                if (view === 'followups')
+                    rows = rows.filter(o => o.r[idx(s, 'FOLLOW-UP STATUS')] || o.r[idx(s, 'NEXT FOLLOW-UP DATE')]);
+                if (search)
+                    rows = rows.filter(o => o.r.join(' ').toLowerCase().includes(search));
+                rows = rows.filter(o => Object.entries(filters).every( ([i,v]) => String(o.r[i] ?? '').toLowerCase().includes(v.toLowerCase())));
+                if(ataFilter)rows=rows.filter(o=>ataOf(o.r,s)===ataFilter);
+                const shown = rows.slice(page * 35, (page + 1) * 35);
+                $('view').innerHTML = `<div class="tools"><input class="field" id="search" placeholder="Search all columns" value="${esc(search)}"><select class="field" id="ataFilter"><option value="">All ATA / CMM references</option>${uniqueAta(name).map(a=>`<option value="${esc(a)}" ${ataFilter===a?'selected':''}>${esc(a)}</option>`).join('')}</select>${me.role !== 'viewer' ? '<button class="btn" id="add">+ Add row</button>' : ''}</div><div class="card"><div class="head">${esc(name)} · ${rows.length} records</div><div class="scroll"><table><thead><tr>${s.headers.map( (h, i) => `<th>${esc(h)}<br><input class="field colfilter" data-i="${i}" placeholder="Filter" value="${esc(filters[i] || '')}"></th>`).join('')}<th>Select</th><th>Action</th></tr></thead><tbody>${shown.map(o => `<tr>${s.headers.map( (h, i) => `<td>${esc(o.r[i])}</td>`).join('')}<td><input type="checkbox" class="rowSelect" data-row="${o.i}" ${selectedRows.has(o.i)?'checked':''}></td><td>${me.role !== 'viewer' ? `<button class="btn secondary" data-edit="${o.i}">Edit</button>` : ''}</td></tr>`).join('') || '<tr><td>No matching records</td></tr>'}</tbody></table></div><div class="pager">${rows.length ? page * 35 + 1 : 0}–${Math.min(rows.length, (page + 1) * 35)} of ${rows.length} <button class="btn secondary" id="prev" ${page === 0 ? 'disabled' : ''}>‹</button><button class="btn secondary" id="next" ${(page + 1) * 35 >= rows.length ? 'disabled' : ''}>›</button></div></div>`;
+                if(me.role!=='viewer'){
+                 const barBox=document.createElement('div');barBox.className='card';barBox.innerHTML=`<div class="head">Bulk Actions & Assignments · ${selectedRows.size} selected</div><div class="body"><div class="tools"><button class="btn secondary" id="selectVisible">Select visible rows</button><button class="btn secondary" id="clearSelected">Clear selection</button><select class="field" id="bulkColumn">${s.headers.filter(h=>!COUNT_FIELD(h)).map(h=>`<option>${esc(h)}</option>`).join('')}</select><select class="field" id="bulkMode"><option value="append">Append text</option><option value="prepend">Prepend text</option><option value="replace">Replace field</option><option value="remove">Remove matching text</option><option value="clear">Clear field</option></select><input class="field" id="bulkText" placeholder="Text"><button class="btn" id="applyBulk">Apply to selected</button></div><div class="tools"><select class="field" id="assignId"><option value="">Assign selected rows to employee...</option>${userDirectory.map(u=>`<option value="${esc(u.employeeId)}">${esc(u.employeeId)} · ${esc(u.name)}</option>`).join('')}</select><input class="field" id="manualAssignId" inputmode="numeric" placeholder="Employee ID if not listed"><button class="btn" id="assignRows">Assign selected</button></div></div>`;$('view').prepend(barBox);
+                 document.querySelectorAll('.rowSelect').forEach(x=>x.onchange=()=>{if(x.checked)selectedRows.add(+x.dataset.row);else selectedRows.delete(+x.dataset.row)});
+                 $('selectVisible').onclick=()=>{shown.forEach(o=>selectedRows.add(o.i));render()};$('clearSelected').onclick=()=>{selectedRows.clear();render()};
+                 $('applyBulk').onclick=()=>bulkAction(name).catch(e=>alert(e.message));$('assignRows').onclick=()=>assignRows(name).catch(e=>alert(e.message));
+                }
+                $('ataFilter').onchange=e=>{ataFilter=e.target.value;page=0;render()};
+                $('search').oninput = e => {
+                    search = e.target.value.toLowerCase();
+                    page = 0;
+                    render();
+                    $('search').focus();
+                    $('search').setSelectionRange(search.length, search.length)
+                }
+                ;
+                document.querySelectorAll('.colfilter').forEach(b => b.oninput = () => {
+                    const i = b.dataset.i
+                      , p = b.selectionStart;
+                    filters[i] = b.value;
+                    page = 0;
+                    render();
+                    const q = document.querySelector(`.colfilter[data-i="${i}"]`);
+                    q.focus();
+                    q.setSelectionRange(p, p)
+                }
+                );
+                document.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => open(name, +b.dataset.edit));
+                $('prev').onclick = () => {
+                    page--;
+                    render()
+                }
+                ;
+                $('next').onclick = () => {
+                    page++;
+                    render()
+                }
+                ;
+                if ($('add'))
+                    $('add').onclick = () => open(name, -1)
+            }
+            function open(name, i) {
+                edit = {
+                    name,
+                    i
+                };
+                const s = db[name]
+                  , r = i < 0 ? [] : s.rows[i];
+                $('modalTitle').textContent = (i < 0 ? 'Add' : 'Edit') + ' · ' + name;
+                $('modalBody').innerHTML = s.headers.map( (h, j) => `<div class="group"><label>${esc(h)}</label><input class="field" data-col="${j}" ${/DATE/i.test(h) && !/COUNT/i.test(h) ? 'type="date"' : ''} ${/COUNT\s*DOWN/i.test(h) ? 'readonly' : ''} value="${esc(r[j] || '')}"></div>`).join('');
+                $('delete').classList.toggle('hidden', i < 0);
+                $('modalbg').classList.add('show')
+            }
+            function close() {
+                edit = null;
+                $('modalbg').classList.remove('show')
+            }
+            async function saveEdit() {
+                if (!edit)
+                    return;
+                const {name, i} = edit
+                  , s = db[name]
+                  , r = i < 0 ? Array(s.headers.length).fill('') : [...s.rows[i]];
+                document.querySelectorAll('#modalBody [data-col]').forEach(x => {
+                    if (!x.readOnly)
+                        r[+x.dataset.col] = x.value
+                }
+                );
+                try {
+                    await api('save-row', {
+                        sheet: name,
+                        index: i,
+                        row: r
+                    });
+                    close();
+                    await load()
+                } catch (e) {
+                    alert(e.message)
+                }
+            }
+            async function deleteEdit() {
+                if (!edit || edit.i < 0 || !confirm('Delete this row?'))
+                    return;
+                try {
+                    await api('delete-row', {
+                        sheet: edit.name,
+                        index: edit.i
+                    });
+                    close();
+                    await load()
+                } catch (e) {
+                    alert(e.message)
+                }
+            }
+            function passwordView() {
+                $('view').innerHTML = `<div class="card" style="max-width:490px"><div class="head">Change password</div><form class="body" id="changeForm"><input class="field" id="currentPw" type="password" placeholder="Current password" required style="display:block;width:100%;margin-bottom:10px"><input class="field" id="newPw" type="password" placeholder="New password (12+ characters)" minlength="12" required style="display:block;width:100%;margin-bottom:10px"><button class="btn">Save new password</button></form></div>`;
+                $('changeForm').onsubmit = async e => {
+                    e.preventDefault();
+                    try {
+                        await api('change-password', {
+                            currentPassword: $('currentPw').value,
+                            newPassword: $('newPw').value
+                        });
+                        me.forceChange = false;
+                        view = 'dashboard';
+                        await load()
+                    } catch (e) {
+                        alert(e.message)
+                    }
+                }
+            }
+            async function usersView() {
+                try {
+                    const v = await api('users');
+                    $('view').innerHTML = `<div class="card"><div class="head">👥 User Controller · Employee ID accounts</div><div class="body"><div class="tools"><input class="field" id="uId" inputmode="numeric" placeholder="Employee ID"><input class="field" id="uName" placeholder="Full name"><input class="field" id="uPass" type="password" placeholder="Initial/reset password (12+)"><select class="field" id="uRole"><option>viewer</option><option>editor</option><option>admin</option></select><label><input id="uActive" type="checkbox" checked> Active</label><button class="btn" id="uSave">Save user</button></div><p class="muted">Password changes are optional. Existing users: leave password blank. Admin password reset requires Firebase Console or trusted Admin SDK on Spark.</p><div class="scroll"><table><tr><th>Employee ID</th><th>Name</th><th>Role</th><th>Active</th><th>Action</th></tr>${v.users.map(u => `<tr><td>${esc(u.employeeId)}</td><td>${esc(u.name)}</td><td>${esc(u.role)}</td><td>${u.active ? 'Yes' : 'No'}</td><td><button class="btn secondary" data-user="${esc(u.employeeId)}">Select</button></td></tr>`).join('')}</table></div></div></div>`;
+                    $('uSave').onclick = async () => {
+                        try {
+                            await api('save-user', {
+                                employeeId: $('uId').value,
+                                name: $('uName').value,
+                                password: $('uPass').value,
+                                role: $('uRole').value,
+                                active: $('uActive').checked
+                            });
+                            usersView()
+                        } catch (e) {
+                            alert(e.message)
+                        }
+                    }
+                    ;
+                    document.querySelectorAll('[data-user]').forEach(b => b.onclick = () => {
+                        const u = v.users.find(x => x.employeeId === b.dataset.user);
+                        $('uId').value = u.employeeId;
+                        $('uName').value = u.name;
+                        $('uRole').value = u.role;
+                        $('uActive').checked = u.active;
+                        $('uPass').value = ''
+                    }
+                    )
+                } catch (e) {
+                    alert(e.message)
+                }
+            }
+            function settingsView() {
+                $('view').innerHTML = `<div class="card"><div class="head">Admin settings</div><div class="body"><label>Competency validity (years) <input class="field" id="years" type="number" min="1" max="20" value="${years}"></label> <button class="btn" id="setYears">Save</button></div></div>`;
+                $('setYears').onclick = async () => {
+                    try {
+                        await api('settings', {
+                            years: +$('years').value
+                        });
+                        await load();
+                        view = 'settings';
+                        render()
+                    } catch (e) {
+                        alert(e.message)
+                    }
+                }
+            }
+            $('loginForm').onsubmit = async e => {
+                e.preventDefault();
+                try {
+                    await api('login', {
+                        employeeId: $('employeeId').value,
+                        password: $('password').value
+                    });
+                    await load()
+                } catch (e) {
+                    $('loginError').textContent = e.message
+                }
+            }
+            ;
+            $('refresh').onclick = () => load().catch(e => alert(e.message));
+            $('logout').onclick = async () => {
+                await signOut(auth);
+                me = null;
+                db = {};
+                $('app').classList.add('hidden');
+                $('login').classList.remove('hidden');
+                $('password').value = ''
+            }
+            ;
+            $('save').onclick = saveEdit;
+            $('delete').onclick = deleteEdit;
+            $('cancel').onclick = close;
+            $('modalbg').onclick = e => {
+                if (e.target === $('modalbg'))
+                    close()
+            }
+            ;
+        </script>
+    </body>
+</html>
