@@ -393,6 +393,7 @@ html[data-theme="light"] .spinner{border-color:#d6dfeb;border-top-color:#2563eb}
                 <button class="nav" data-view="alerts">⚠ Expiry alerts</button>
                 <button class="nav" data-view="followups">◷ Follow-up tracker</button>
                 <button class="nav" data-view="mine">▣ My Assigned Folders</button>
+                <button class="nav supervisoronly" data-view="supervisor">👁 Supervisor Panel</button>
                 <button class="nav adminonly" data-view="approvals">✓ Status Approvals</button>
                 <button class="nav adminonly" data-view="users">♙ User controller</button>
                 <button class="nav adminonly" data-view="settings">⚙ Admin settings</button>
@@ -471,7 +472,7 @@ html[data-theme="light"] .spinner{border-color:#d6dfeb;border-top-color:#2563eb}
             }[c]))
               , idx = (s, n) => s.headers.findIndex(h => String(h).toUpperCase().replace(/[^A-Z0-9]/g, '') === n.toUpperCase().replace(/[^A-Z0-9]/g, ''));
             const sheetLabel = n => n === 'FILL SHEET' ? 'Fill All' : n;
-            const viewTitle = v => v === 'mine' ? 'Mine' : sheetLabel(v);
+            const viewTitle = v => v === 'mine' ? 'Mine' : v === 'supervisor' ? 'Supervisor Panel' : sheetLabel(v);
             let loadingDepth = 0;
             function showLoading(msg = 'Loading...') {
                 loadingDepth++;
@@ -525,11 +526,13 @@ html[data-theme="light"] .spinner{border-color:#d6dfeb;border-top-color:#2563eb}
                 const u = p.data()
                   , admin = u.role === 'admin'
                   , editor = admin || u.role === 'editor';
+                const supervisor = u.role === 'supervisor';
                 if (path === 'me')
                     return {
                         employeeId: u.employeeId,
                         name: u.name,
                         role: u.role,
+                        supervisorId: u.supervisorId || '',
                         forceChange: u.forceChange === true
                     };
                 if (path === 'change-password') {
@@ -558,21 +561,22 @@ html[data-theme="light"] .spinner{border-color:#d6dfeb;border-top-color:#2563eb}
                     };
                 }
                 if (path === 'users') {
-                    if (!admin)
-                        throw Error('Admin only');
+                    if (!admin && !supervisor)
+                        throw Error('Admin or supervisor only');
                     const all = await getDocs(collection(firestore, 'folderController_profiles'));
-                    return {
-                        users: all.docs.map(x => ({
-                            uid: x.id,
-                            ...x.data()
-                        }))
-                    };
+                    let list = all.docs.map(x => ({
+                        uid: x.id,
+                        ...x.data()
+                    }));
+                    if (supervisor)
+                        list = list.filter(x => String(x.supervisorId || '') === String(u.employeeId));
+                    return { users: list };
                 }
                 if (path === 'save-user') {
                     if (!admin)
                         throw Error('Admin only');
                     const id = String(b.employeeId || '');
-                    if (!/^\d{3,12}$/.test(id) || !['admin', 'editor', 'viewer'].includes(b.role) || !String(b.name || '').trim())
+                    if (!/^\d{3,12}$/.test(id) || !['admin', 'editor', 'viewer', 'supervisor'].includes(b.role) || !String(b.name || '').trim())
                         throw Error('Invalid employee details');
                     const profiles = await getDocs(collection(firestore, 'folderController_profiles'));
                     const existing = profiles.docs.find(x => x.data().employeeId === id);
@@ -584,6 +588,7 @@ html[data-theme="light"] .spinner{border-color:#d6dfeb;border-top-color:#2563eb}
                         await setDoc(profileRef(existing.id), {
                             name: b.name,
                             role: b.role,
+                            supervisorId: String(b.supervisorId || '').trim(),
                             active: b.active !== false
                         }, {
                             merge: true
@@ -602,6 +607,7 @@ html[data-theme="light"] .spinner{border-color:#d6dfeb;border-top-color:#2563eb}
                             employeeId: id,
                             name: b.name,
                             role: b.role,
+                            supervisorId: String(b.supervisorId || '').trim(),
                             active: b.active !== false,
                             forceChange: false
                         });
@@ -614,9 +620,14 @@ html[data-theme="light"] .spinner{border-color:#d6dfeb;border-top-color:#2563eb}
                         ok: true
                     };
                 }
-                if (!editor)
-                    throw Error('Read-only account');
                 if (path === 'save-row' || path === 'delete-row') {
+                    let allowedCols = null;
+                    if (!admin) {
+                        const caSnap = await getDoc(doc(firestore, 'folderController_settings', 'roleColumnAccess'));
+                        allowedCols = caSnap.exists() && caSnap.data().roles ? (caSnap.data().roles[u.role] || []) : [];
+                        if (path === 'delete-row' || b.index < 0 || !allowedCols.length)
+                            throw Error('Read-only account');
+                    }
                     const name = b.sheet
                       , i = b.index;
                     if (!['FILL SHEET', 'FAA', 'ECAA', 'EASA', 'GACA'].includes(name) || !Number.isInteger(i))
@@ -631,11 +642,21 @@ html[data-theme="light"] .spinner{border-color:#d6dfeb;border-top-color:#2563eb}
                     if (path === 'delete-row')
                         sh.rows.splice(i, 1);
                     else {
-                        const row = b.row.slice(0, sh.headers.length);
+                        const row = admin ? b.row.slice(0, sh.headers.length) : [...sh.rows[i]];
                         while (row.length < sh.headers.length)
                             row.push('');
+                        if (!admin) {
+                            const assignedIdx = idx(sh, 'ASSIGNED EMPLOYEE ID');
+                            const assignedList = assignedIdx >= 0 ? String(sh.rows[i][assignedIdx] || '').split(/[,;\s]+/).filter(Boolean) : [];
+                            if (!assignedList.includes(String(u.employeeId)))
+                                throw Error('You can only update folders assigned to your Employee ID');
+                            sh.headers.forEach((h, j) => {
+                                if (allowedCols.includes(h) && j < b.row.length)
+                                    row[j] = b.row[j];
+                            });
+                        }
                         sh.headers.forEach( (h, j) => {
-                            if (/COUNT\s*DOWN/i.test(h))
+                            if (/COUNT\s*DOWN/i.test(h) && (admin || !allowedCols.includes(h)))
                                 row[j] = ''
                         }
                         );
@@ -742,6 +763,7 @@ html[data-theme="light"] .spinner{border-color:#d6dfeb;border-top-color:#2563eb}
                 me = await api('me');
                 $('identity').textContent = me.employeeId + ' · ' + me.name + ' (' + me.role + ')';
                 document.querySelectorAll('.adminonly').forEach(x => x.classList.toggle('hidden', me.role !== 'admin'));
+                document.querySelectorAll('.supervisoronly').forEach(x => x.classList.toggle('hidden', !['admin', 'supervisor'].includes(me.role)));
                 $('login').classList.add('hidden');
                 $('app').classList.remove('hidden');
                 const state = await api('state');
@@ -751,13 +773,14 @@ html[data-theme="light"] .spinner{border-color:#d6dfeb;border-top-color:#2563eb}
                     s.rows.forEach(r => compute(s, r));
                 try{const d=await getDoc(doc(firestore,'folderController_settings','dashboard'));if(d.exists()&&Array.isArray(d.data().sheets))dashboardSheets=d.data().sheets}catch(e){}
                 try{const a=await getDoc(doc(firestore,'folderController_settings','alerts'));if(a.exists()&&Number.isInteger(a.data().days))alertDays=a.data().days}catch(e){}
-                if(me.role==='admin'){directory().then(()=>{if(db[view])render()}).catch(()=>{})}
+                if(me.role==='admin'||me.role==='supervisor'){await directory().catch(()=>{})}
                 await refreshApprovals().catch(e=>console.warn('Approval queue:',e));
                 await refreshMyRequests();
                 try{const p=await getDoc(doc(firestore,'folderController_settings','roleVisibility'));if(p.exists()&&p.data().roles)roleVisibility=p.data().roles}catch(e){}
+                try{const ca=await getDoc(doc(firestore,'folderController_settings','roleColumnAccess'));if(ca.exists()&&ca.data().roles)roleColumnAccess=ca.data().roles}catch(e){}
                 nav();
                 render();
-                popupDue();notifyDecisions()
+                popupDue();notifyDecisions();notifyAdminDecisions()
             }
             function nav() {
                 $('sheetNav').innerHTML = Object.keys(db).filter(n => n !== '__archive').map(n => `<button class="nav" data-view="${esc(n)}">▤ ${esc(sheetLabel(n))} (${db[n].rows.length})</button>`).join('');
@@ -785,7 +808,7 @@ html[data-theme="light"] .spinner{border-color:#d6dfeb;border-top-color:#2563eb}
             const REQUIRED_COLUMNS = ['SELF EVALUATION DATE','SELF EVALUATION COUNTDOWN (2 YR)','INSPECTOR PROFICIENCY DATE DD/MM/YY','INSPECTOR PROFICIENCY COUNTDOWN (1 YR)','INSPECTOR ID','COMPETENCY DATE FOR ID 19910','COMPETENCY DATE FOR ID 19910 COUNT DOWN','COMPETENCY DATE FOR ID 29582','COMPETENCY DATE FOR ID 29582 COUNT DOWN'];
             const SHEETS=['FAA','ECAA','EASA','GACA','FILL SHEET'];
             const COUNT_FIELD=h=>/COUNT\s*DOWN/i.test(h);
-            let roleVisibility={viewer:['dashboard','alerts','followups','mine','FAA','ECAA','EASA','GACA','FILL SHEET'],editor:['dashboard','alerts','followups','mine','FAA','ECAA','EASA','GACA','FILL SHEET']};let dashboardSheets=['FAA'],selectedRows=new Set(),userDirectory=[],alertDays=90,mineFilters={},approvalItems=[],approvalError='',myRequests=[],myRequestsError='';
+            let roleVisibility={viewer:['dashboard','alerts','followups','mine','FAA','ECAA','EASA','GACA','FILL SHEET'],editor:['dashboard','alerts','followups','mine','FAA','ECAA','EASA','GACA','FILL SHEET'],supervisor:['dashboard','alerts','followups','mine','supervisor','FAA','ECAA','EASA','GACA','FILL SHEET']};let roleColumnAccess={viewer:[],editor:[],supervisor:[]};let supFilterUser='',supSearch='';const allowedColsForMe=()=>me?.role==='admin'?null:(roleColumnAccess[me?.role]||[]);const canEditAnyCol=()=>me?.role==='admin'||(allowedColsForMe()?.length>0);const canEditCol=h=>me?.role==='admin'?!COUNT_FIELD(h):(allowedColsForMe()||[]).includes(h);const isAssignedToMe=(r,s)=>me?.role==='admin'||getAssigned(r,s).includes(String(me?.employeeId||''));let dashboardSheets=['FAA'],selectedRows=new Set(),userDirectory=[],alertDays=90,mineFilters={},approvalItems=[],approvalError='',myRequests=[],myRequestsError='';
             const activeSheets=()=>SHEETS.filter(n=>db[n]);
             function ensureColumns(s){let changed=false;for(const h of REQUIRED_COLUMNS){if(idx(s,h)<0){s.headers.push(h);s.rows.forEach(r=>r.push(''));changed=true}}for(const r of s.rows)while(r.length<s.headers.length)r.push('');return changed}
             async function saveWhole(name,s){await setDoc(sheetRef(name),packSheet(s))}
@@ -799,11 +822,14 @@ html[data-theme="light"] .spinner{border-color:#d6dfeb;border-top-color:#2563eb}
   const norm=v=>String(v??'').toUpperCase().replace(/[^A-Z0-9]/g,'');
   const keyOf=(sh,r)=>{const a=norm(sh.ataCol>=0?r[sh.ataCol]:''),p=norm(sh.partCol>=0?r[sh.partCol]:'');return a&&p.length>=5?a+'|'+p.slice(0,5):''};
   const updatedKeys=new Map();
+  const allowed=allowedColsForMe();
   for(const [i,row] of changes){
     if(i<0||i>=s.rows.length)throw Error('Row changed; refresh');
-    const clean=row.slice(0,s.headers.length);
+    if(me.role!=='admin'&&!isAssignedToMe(s.rows[i],s))throw Error('You can only update folders assigned to your Employee ID');
+    const clean=me.role==='admin'?row.slice(0,s.headers.length):[...s.rows[i]];
     while(clean.length<s.headers.length)clean.push('');
-    s.headers.forEach((h,j)=>{if(COUNT_FIELD(h))clean[j]=''});
+    if(me.role!=='admin'){s.headers.forEach((h,j)=>{if(allowed.includes(h)&&j<row.length)clean[j]=row[j]})}
+    s.headers.forEach((h,j)=>{if(COUNT_FIELD(h)&&(me.role==='admin'||!allowed.includes(h)))clean[j]=''});
     s.rows[i]=clean;
     if(name==='FILL SHEET'){const k=keyOf(s,clean);if(k)updatedKeys.set(k,clean)}
   }
@@ -830,7 +856,7 @@ html[data-theme="light"] .spinner{border-color:#d6dfeb;border-top-color:#2563eb}
   }
   await saveWhole(name,s);
 }
-            async function bulkAction(name){if(me.role==='viewer')return alert('Read only');if(!selectedRows.size)return alert('Select rows first');const s=db[name],column=$('bulkColumn').value,operation=$('bulkMode').value,text=$('bulkText').value,j=idx(s,column);if(j<0||COUNT_FIELD(column))return alert('Select an editable column');if(operation==='remove'&&!text)return alert('Enter the text to remove');const changes=[...selectedRows].map(i=>{const row=[...s.rows[i]],old=String(row[j]??'');row[j]=operation==='append'?old+text:operation==='prepend'?text+old:operation==='remove'?old.split(text).join(''):operation==='clear'?'':text;return [i,row]});if(!confirm(`Apply ${operation} to ${changes.length} rows in ${sheetLabel(name)}?`))return;await withLoading(`Updating ${changes.length} rows in ${sheetLabel(name)}...`,async()=>{await bulkSave(name,changes);selectedRows.clear();await load();view=name;render()})}
+            async function bulkAction(name){if(!canEditAnyCol())return alert('Read only');if(!selectedRows.size)return alert('Select rows first');const s=db[name],column=$('bulkColumn').value,operation=$('bulkMode').value,text=$('bulkText').value,j=idx(s,column);if(j<0||!canEditCol(column))return alert('You do not have permission to modify this column');if(me.role!=='admin'&&[...selectedRows].some(i=>!isAssignedToMe(s.rows[i],s)))return alert('You can only update folders assigned to your Employee ID');if(operation==='remove'&&!text)return alert('Enter the text to remove');const changes=[...selectedRows].map(i=>{const row=[...s.rows[i]],old=String(row[j]??'');row[j]=operation==='append'?old+text:operation==='prepend'?text+old:operation==='remove'?old.split(text).join(''):operation==='clear'?'':text;return [i,row]});if(!confirm(`Apply ${operation} to ${changes.length} rows in ${sheetLabel(name)}?`))return;await withLoading(`Updating ${changes.length} rows in ${sheetLabel(name)}...`,async()=>{await bulkSave(name,changes);selectedRows.clear();await load();view=name;render()})}
             async function assignRows(name){if(me.role==='viewer')return alert('Read only');if(!selectedRows.size)return alert('Select rows first');const id=$('manualAssignId').value.trim()||$('assignId').value;if(!/^\d{3,12}$/.test(id))return alert('Enter a valid employee ID');const s=db[name];let j=idx(s,'ASSIGNED EMPLOYEE ID');if(j<0){s.headers.push('ASSIGNED EMPLOYEE ID');s.rows.forEach(r=>r.push(''));j=s.headers.length-1}for(const i of selectedRows)s.rows[i][j]=id;if(!confirm(`Assign ${selectedRows.size} rows to employee ${id}?`))return;await withLoading(`Assigning ${selectedRows.size} rows...`,async()=>{await saveWhole(name,s);selectedRows.clear();await load();view=name;render()})}
             const normalized=v=>String(v??'').toUpperCase().replace(/[^A-Z0-9]/g,'');
             const ataOf=(r,s)=>{const i=s.ataCol;return normalized(i>=0?r[i]:'')};
@@ -839,7 +865,8 @@ html[data-theme="light"] .spinner{border-color:#d6dfeb;border-top-color:#2563eb}
             let ataFilter='';
             function uniqueAta(name){const s=db[name];return [...new Set(s.rows.map(r=>ataOf(r,s)).filter(Boolean))].sort()}
             async function rebuildFill(){
-              if(me.role!=='admin')throw Error('Admin only');
+              const isSupUser=me.role==='supervisor'&&userDirectory.some(u=>String(u.employeeId)===String(item.employeeId));
+              if(me.role!=='admin'&&!isSupUser)throw Error('Admin or assigned supervisor only');
               const fill=db['FILL SHEET'];if(!fill)throw Error('FILL SHEET missing');
               const existing=new Map();for(const r of fill.rows){const k=matchOf(r,fill);if(k&&!existing.has(k))existing.set(k,r)}
               const combined=new Map();const counts={};
@@ -873,13 +900,30 @@ html[data-theme="light"] .spinner{border-color:#d6dfeb;border-top-color:#2563eb}
             function renderDue(){let all=dueEvents(),q=(mineFilters.dueSearch||'').toLowerCase();if(q)all=all.filter(o=>[o.name,o.label,o.due,...o.r].join(' ').toLowerCase().includes(q));const shown=all.slice(page*50,(page+1)*50);$('view').innerHTML=`<div class="metrics">${m('Due / expired',all.length)}${m('Overdue',all.filter(o=>o.days<0).length)}${m('Threshold (days)',alertDays)}</div><div class="tools"><input class="field" id="dueSearch" placeholder="Search due records" value="${esc(mineFilters.dueSearch||'')}"><button class="btn secondary" id="enableNotify">Enable browser notifications</button></div><div class="card"><div class="head">${view==='alerts'?'Expiry Alerts':'Expiry Follow-ups'} · ${all.length} date events</div><div class="scroll"><table><thead><tr><th>Sheet</th><th>ATA / CMM</th><th>Part number</th><th>Date type</th><th>Expiry</th><th>Remaining</th><th>Action</th></tr></thead><tbody>${shown.map(o=>`<tr><td>${esc(sheetLabel(o.name))}</td><td>${esc(o.r[o.sheet.ataCol])}</td><td>${esc(o.r[o.sheet.partCol])}</td><td>${esc(o.label)}</td><td>${esc(o.due)}</td><td style="color:${o.days<0?'#fb7185':'#fbbf24'}">${o.days<0?Math.abs(o.days)+' days overdue':o.days+' days left'}</td><td><button class="btn secondary" data-due="${esc(o.name)}:${o.i}">View</button></td></tr>`).join('')||'<tr><td colspan="7">No dates within threshold</td></tr>'}</tbody></table></div><div class="pager"><button class="btn secondary" id="duePrev" ${page===0?'disabled':''}>Previous</button> ${all.length?page*50+1:0}–${Math.min(all.length,(page+1)*50)} of ${all.length} <button class="btn secondary" id="dueNext" ${(page+1)*50>=all.length?'disabled':''}>Next</button></div></div>`;$('dueSearch').oninput=e=>{mineFilters.dueSearch=e.target.value;page=0;render();$('dueSearch').focus()};$('duePrev').onclick=()=>{page--;render()};$('dueNext').onclick=()=>{page++;render()};document.querySelectorAll('[data-due]').forEach(b=>b.onclick=()=>{const [n,i]=b.dataset.due.split(':');view=n;page=Math.floor(+i/35);render()});$('enableNotify').onclick=async()=>{if(!('Notification'in window))return alert('Browser notifications unavailable');const permission=await Notification.requestPermission();if(permission==='granted')popupDue(true)}}
             let lastNotice='';function popupDue(force=false){if(!db.FAA)return;const all=dueEvents();if(!all.length)return;const overdue=all.filter(x=>x.days<0).length,key=new Date().toDateString()+'|'+all.length+'|'+overdue;if(!force&&key===lastNotice)return;lastNotice=key;document.getElementById('expiryToast')?.remove();const box=document.createElement('div');box.id='expiryToast';box.style.cssText='position:fixed;bottom:18px;right:18px;z-index:99;background:#172d4c;color:white;border:1px solid #60a5fa;border-radius:10px;padding:17px;max-width:360px;box-shadow:0 8px 25px #0008';box.innerHTML=`<strong>Expiry notification</strong><p>${all.length} dates are due within ${alertDays} days or expired; ${overdue} overdue.</p><button class="btn" id="seeDue">Review</button> <button class="btn secondary" id="closeDue">Dismiss</button>`;document.body.appendChild(box);$('seeDue').onclick=()=>{box.remove();view='alerts';page=0;render()};$('closeDue').onclick=()=>box.remove();if('Notification'in window&&Notification.permission==='granted'&&document.visibilityState==='visible')new Notification('Folder Controller',{body:`${all.length} due/expired events, ${overdue} overdue`})}
             const approvalCollection=()=>collection(firestore,'folderController_statusApprovals');
-            async function refreshApprovals(){if(me?.role!=='admin'){approvalItems=[];return}try{const snapshot=await getDocs(approvalCollection());approvalItems=snapshot.docs.map(d=>({id:d.id,...d.data()}));approvalError=''}catch(e){approvalItems=[];approvalError='Unable to load approval requests: '+e.message;throw e}}
+            async function refreshApprovals(){if(!['admin','supervisor'].includes(me?.role)){approvalItems=[];return}try{const snapshot=await getDocs(approvalCollection());let items=snapshot.docs.map(d=>({id:d.id,...d.data()}));if(me.role==='supervisor'){const supIds=new Set(userDirectory.map(u=>String(u.employeeId)));items=items.filter(x=>supIds.has(String(x.employeeId)))}approvalItems=items;approvalError=''}catch(e){approvalItems=[];approvalError='Unable to load approval requests: '+e.message;throw e}}
             async function refreshMyRequests(){if(!me)return;try{const q=query(approvalCollection(),where('employeeId','==',String(me.employeeId)));const result=await getDocs(q);myRequests=result.docs.map(d=>({id:d.id,...d.data()}));myRequestsError=''}catch(e){myRequests=[];myRequestsError=e.message}}
             function proposalFor(name,i,field){const sh=db[name],key=matchOf(sh.rows[i],sh);return myRequests.filter(x=>x.sheet===name&&x.matchKey===key&&x.field===field).sort((a,b)=>String(b.submittedAt||'').localeCompare(String(a.submittedAt||'')))[0]}
             function approvalAta(x){if(x.ataReference)return x.ataReference;const sh=db[x.sheet],r=sh?.rows?.[x.rowIndex];return r&&matchOf(r,sh)===x.matchKey?String(r[sh.ataCol]):x.matchKey}
             function notifyDecisions(){if(!me||!myRequests.length)return;const key='fcSeenDecisions_'+me.employeeId;let seen=[];try{seen=JSON.parse(localStorage.getItem(key)||'[]')}catch(e){}const fresh=myRequests.filter(x=>['approved','rejected'].includes(x.state)&&!seen.includes(x.id));if(!fresh.length)return;const messages=fresh.map(x=>`ATA NO. ${approvalAta(x)} ${x.field} ${x.state.toUpperCase()}${x.state==='approved'&&x.finalValue&&x.finalValue!==x.proposedValue?' — Admin changed status to '+x.finalValue:''}${x.reviewComment?' — '+x.reviewComment:''}`);document.getElementById('decisionToast')?.remove();const box=document.createElement('div');box.id='decisionToast';box.style.cssText='position:fixed;bottom:20px;right:20px;z-index:100;background:#17345c;color:white;border:1px solid #60a5fa;border-radius:12px;padding:18px;max-width:min(500px,90vw)';box.innerHTML=`<strong>🔔 Status request decision</strong>${messages.slice(0,4).map(m=>`<p>${esc(m)}</p>`).join('')}<button class="btn">OK</button>`;document.body.appendChild(box);box.querySelector('button').onclick=()=>box.remove();try{localStorage.setItem(key,JSON.stringify([...seen,...fresh.map(x=>x.id)].slice(-500)))}catch(e){}if('Notification'in window&&Notification.permission==='granted')new Notification('Folder Controller status decision',{body:messages.slice(0,3).join(' | ')})}
-            function pendingCount(){return approvalItems.filter(x=>x.state==='pending').length}
-            async function proposeStatus(name,i,field,value){if(!['viewer','editor','admin'].includes(me.role))throw Error('Account not permitted to submit status proposals');const sheet=db[name],row=sheet.rows[i];if(!getAssigned(row,sheet).includes(String(me.employeeId)))throw Error('This row is not assigned to your Employee ID');if(!['STATUS 1','STATUS 2'].includes(field))throw Error('Invalid status field');const key=matchOf(row,sheet);if(!key)throw Error('Missing ATA/part match key');await withLoading('Submitting status request...',async()=>{await setDoc(doc(approvalCollection()),{sheet:name,rowIndex:i,matchKey:key,ataReference:String(row[sheet.ataCol]||''),field,proposedValue:value,previousValue:row[idx(sheet,field)]??'',employeeId:String(me.employeeId),submittedAt:new Date().toISOString(),state:'pending'});await refreshMyRequests()});alert('Submitted for administrator approval. Dashboard remains unchanged.');render();}
+            function notifyAdminDecisions(){
+  if(!me||me.role!=='admin'||!approvalItems.length)return;
+  const key='fcSeenAdminDecisions_'+me.employeeId;
+  let seen=[];try{seen=JSON.parse(localStorage.getItem(key)||'[]')}catch(e){}
+  const fresh=approvalItems.filter(x=>['approved','rejected'].includes(x.state)&&String(x.reviewedBy||'')!==String(me.employeeId)&&!seen.includes(x.id));
+  if(!fresh.length)return;
+  const userName=id=>{const u=userDirectory.find(z=>String(z.employeeId)===String(id));return u?`${u.name} (${id})`:String(id||'Unknown')};
+  const messages=fresh.map(x=>`${userName(x.reviewedBy)} ${x.state.toUpperCase()} ATA NO. ${approvalAta(x)} (${x.field}: ${x.state==='approved'?x.finalValue:'Rejected'})${x.reviewComment?' — '+x.reviewComment:''}`);
+  document.getElementById('adminDecisionToast')?.remove();
+  const box=document.createElement('div');box.id='adminDecisionToast';
+  box.style.cssText='position:fixed;bottom:20px;left:20px;z-index:100;background:#17345c;color:white;border:1px solid #60a5fa;border-radius:12px;padding:18px;max-width:min(520px,90vw);box-shadow:0 8px 25px #0008';
+  box.innerHTML=`<strong>🔔 Supervisor status decision</strong>${messages.slice(0,5).map(m=>`<p>${esc(m)}</p>`).join('')}<button class="btn">OK</button>`;
+  document.body.appendChild(box);
+  box.querySelector('button').onclick=()=>box.remove();
+  try{localStorage.setItem(key,JSON.stringify([...seen,...fresh.map(x=>x.id)].slice(-500)))}catch(e){}
+  if('Notification'in window&&Notification.permission==='granted')new Notification('Supervisor status decision',{body:messages.slice(0,3).join(' | ')});
+}
+function pendingCount(){return approvalItems.filter(x=>x.state==='pending').length}
+            async function proposeStatus(name,i,field,value){if(!['viewer','editor','supervisor','admin'].includes(me.role))throw Error('Account not permitted to submit status proposals');const sheet=db[name],row=sheet.rows[i];if(!getAssigned(row,sheet).includes(String(me.employeeId)))throw Error('This row is not assigned to your Employee ID');if(!['STATUS 1','STATUS 2'].includes(field))throw Error('Invalid status field');const key=matchOf(row,sheet);if(!key)throw Error('Missing ATA/part match key');await withLoading('Submitting status request...',async()=>{await setDoc(doc(approvalCollection()),{sheet:name,rowIndex:i,matchKey:key,ataReference:String(row[sheet.ataCol]||''),field,proposedValue:value,previousValue:row[idx(sheet,field)]??'',employeeId:String(me.employeeId),submittedAt:new Date().toISOString(),state:'pending'});await refreshMyRequests()});alert('Submitted for administrator approval. Dashboard remains unchanged.');render();}
             async function reviewProposal(item,approve,comment,finalValue){
               if(me.role!=='admin')throw Error('Admin only');
               if(item.state!=='pending')throw Error('Request already reviewed');
@@ -916,12 +960,120 @@ html[data-theme="light"] .spinner{border-color:#d6dfeb;border-top-color:#2563eb}
                 for(const target of targets)tx.set(target.ref,packSheet(target.sh));
                 tx.update(proposalRef,{state:approve?'approved':'rejected',reviewComment:reason,finalValue:approve?effective:null,reviewedBy:String(me.employeeId),reviewedAt:new Date().toISOString()});
               });
-              await load();view='approvals';render()});
+              const prevView=view;await load();view=prevView==='supervisor'?'supervisor':'approvals';render()});
             }
-            function renderApprovals(){if(me.role!=='admin')return;$('view').innerHTML='<div class="note">Loading approvals...</div>';const pending=approvalItems.filter(x=>x.state==='pending');$('view').innerHTML=`<div class="card"><div class="head">Pending Status Approvals · ${pending.length} <button class="btn secondary" id="refreshApproval">Refresh</button></div>${approvalError?`<div class="note">${esc(approvalError)}</div>`:''}<div class="scroll"><table><thead><tr><th>Sheet</th><th>Match key</th><th>Employee ID</th><th>Field</th><th>Previous</th><th>Requested</th><th>Final approved status (editable)</th><th>Review reason</th><th>Action</th></tr></thead><tbody>${pending.map(x=>`<tr><td>${esc(sheetLabel(x.sheet))}</td><td>${esc(x.matchKey)}</td><td>${esc(x.employeeId)}</td><td>${esc(x.field)}</td><td>${esc(x.previousValue)}</td><td>${esc(x.proposedValue)}</td><td><input class="field finalStatus" data-id="${esc(x.id)}" value="${esc(x.proposedValue)}" aria-label="Final approved status" style="min-width:150px"></td><td><textarea class="field reviewReason" data-id="${esc(x.id)}" rows="2" placeholder="Reason required"></textarea></td><td><button class="btn" data-approve="${esc(x.id)}">Approve</button> <button class="btn red" data-reject="${esc(x.id)}">Reject</button></td></tr>`).join('')||'<tr><td colspan="7">No pending approvals</td></tr>'}</tbody></table></div></div>`;$('refreshApproval').onclick=()=>withLoading('Refreshing approvals...',async()=>{await refreshApprovals().catch(e=>approvalError=e.message);renderApprovals()});document.querySelectorAll('[data-approve]').forEach(b=>b.onclick=()=>{const x=approvalItems.find(x=>x.id===b.dataset.approve);const reason=[...document.querySelectorAll('.reviewReason')].find(t=>t.dataset.id===x.id)?.value.trim();if(!reason)return alert('Enter approval reason');if(confirm('Approve this status update?'))reviewProposal(x,true,reason,[...document.querySelectorAll('.finalStatus')].find(t=>t.dataset.id===x.id)?.value).catch(e=>alert(e.message))});document.querySelectorAll('[data-reject]').forEach(b=>b.onclick=()=>{const x=approvalItems.find(x=>x.id===b.dataset.reject);const reason=[...document.querySelectorAll('.reviewReason')].find(t=>t.dataset.id===x.id)?.value.trim();if(!reason)return alert('Enter rejection reason');if(confirm('Reject this status update?'))reviewProposal(x,false,reason,'').catch(e=>alert(e.message))})}
+            function renderApprovals(){if(me.role!=='admin')return;$('view').innerHTML='<div class="note">Loading approvals...</div>';const pending=approvalItems.filter(x=>x.state==='pending');const history=approvalItems.filter(x=>['approved','rejected'].includes(x.state)).sort((a,b)=>String(b.reviewedAt||'').localeCompare(String(a.reviewedAt||'')));const whoLabel=id=>{if(!id)return'—';const u=userDirectory.find(z=>String(z.employeeId)===String(id));return u?`${u.name} (${id})`:String(id)};$('view').innerHTML=`<div class="card"><div class="head">Pending Status Approvals · ${pending.length} <button class="btn secondary" id="refreshApproval">Refresh</button></div>${approvalError?`<div class="note">${esc(approvalError)}</div>`:''}<div class="scroll"><table><thead><tr><th>Capability</th><th>Match key</th><th>Employee ID</th><th>Field</th><th>Previous</th><th>Requested</th><th>Final approved status (editable)</th><th>Review reason</th><th>Action</th></tr></thead><tbody>${pending.map(x=>`<tr><td>${esc(sheetLabel(x.sheet))}</td><td>${esc(x.matchKey)}</td><td>${esc(whoLabel(x.employeeId))}</td><td>${esc(x.field)}</td><td>${esc(x.previousValue)}</td><td>${esc(x.proposedValue)}</td><td><input class="field finalStatus" data-id="${esc(x.id)}" value="${esc(x.proposedValue)}" aria-label="Final approved status" style="min-width:150px"></td><td><textarea class="field reviewReason" data-id="${esc(x.id)}" rows="2" placeholder="Reason required"></textarea></td><td><button class="btn" data-approve="${esc(x.id)}">Approve</button> <button class="btn red" data-reject="${esc(x.id)}">Reject</button></td></tr>`).join('')||'<tr><td colspan="9">No pending approvals</td></tr>'}</tbody></table></div></div><div class="card"><div class="head">Recent Decisions (Approved / Rejected) · ${history.length}</div><div class="scroll"><table><thead><tr><th>Capability</th><th>ATA / CMM</th><th>Submitted by</th><th>Field</th><th>Previous</th><th>Requested</th><th>Decision</th><th>Final status</th><th>Reviewed by</th><th>Reviewed at</th><th>Reason</th></tr></thead><tbody>${history.slice(0,100).map(x=>`<tr><td>${esc(sheetLabel(x.sheet))}</td><td>${esc(x.ataReference||x.matchKey)}</td><td>${esc(whoLabel(x.employeeId))}</td><td>${esc(x.field)}</td><td>${esc(x.previousValue)}</td><td>${esc(x.proposedValue)}</td><td><span class="badge ${x.state==='approved'?'green':'bad'}">${esc(x.state)}</span></td><td>${esc(x.finalValue||'—')}</td><td><b>${esc(whoLabel(x.reviewedBy))}</b></td><td>${esc(x.reviewedAt?x.reviewedAt.slice(0,16).replace('T',' '):'—')}</td><td>${esc(x.reviewComment||'')}</td></tr>`).join('')||'<tr><td colspan="11">No reviewed decisions yet</td></tr>'}</tbody></table></div></div>`;$('refreshApproval').onclick=()=>withLoading('Refreshing approvals...',async()=>{await refreshApprovals().catch(e=>approvalError=e.message);renderApprovals()});document.querySelectorAll('[data-approve]').forEach(b=>b.onclick=()=>{const x=approvalItems.find(x=>x.id===b.dataset.approve);const reason=[...document.querySelectorAll('.reviewReason')].find(t=>t.dataset.id===x.id)?.value.trim();if(!reason)return alert('Enter approval reason');if(confirm('Approve this status update?'))reviewProposal(x,true,reason,[...document.querySelectorAll('.finalStatus')].find(t=>t.dataset.id===x.id)?.value).catch(e=>alert(e.message))});document.querySelectorAll('[data-reject]').forEach(b=>b.onclick=()=>{const x=approvalItems.find(x=>x.id===b.dataset.reject);const reason=[...document.querySelectorAll('.reviewReason')].find(t=>t.dataset.id===x.id)?.value.trim();if(!reason)return alert('Enter rejection reason');if(confirm('Reject this status update?'))reviewProposal(x,false,reason,'').catch(e=>alert(e.message))})}
+
+            async function saveSupervisorComment(name, i, comment) {
+              if(!['admin','supervisor'].includes(me.role)) throw Error('Supervisor or admin only');
+              await withLoading('Saving supervisor comment...', async () => {
+                const ref = sheetRef(name), snap = await getDoc(ref);
+                if (!snap.exists()) throw Error('Sheet missing');
+                const sh = unpackSheet(snap.data());
+                if (i < 0 || i >= sh.rows.length) throw Error('Row changed; refresh');
+                let j = idx(sh, 'SUPERVISOR COMMENT');
+                if (j < 0) {
+                  sh.headers.push('SUPERVISOR COMMENT');
+                  sh.rows.forEach(r => r.push(''));
+                  j = sh.headers.length - 1;
+                }
+                sh.rows[i][j] = comment;
+                await setDoc(ref, packSheet(sh));
+                await load();
+                view = 'supervisor';
+                render();
+              });
+            }
+            function renderSupervisor() {
+              if (!['admin', 'supervisor'].includes(me.role)) return;
+              const supervised = me.role === 'supervisor'
+                ? userDirectory
+                : userDirectory.filter(u => String(u.supervisorId || '').trim() !== '');
+              const supIds = new Set(supervised.map(u => String(u.employeeId)));
+              const userMap = new Map(supervised.map(u => [String(u.employeeId), u]));
+              const allAssigned = activeSheets().flatMap(name =>
+                db[name].rows.map((r, i) => ({ name, r, i, s: db[name], assigned: getAssigned(r, db[name]).filter(id => supIds.has(id)) }))
+                  .filter(x => x.assigned.length > 0)
+              );
+              const isDone = (r, s) => {
+                const j = idx(s, 'STATUS 1');
+                return j >= 0 && /completed/i.test(String(r[j] || ''));
+              };
+              const totalDone = allAssigned.filter(x => isDone(x.r, x.s)).length;
+              const pct = allAssigned.length ? Math.round(100 * totalDone / allAssigned.length) : 0;
+              const pendingReqs = approvalItems.filter(x => x.state === 'pending' && supIds.has(String(x.employeeId)));
+              const userCards = supervised.map(u => {
+                const uid = String(u.employeeId);
+                const rows = allAssigned.filter(x => x.assigned.includes(uid));
+                const done = rows.filter(x => isDone(x.r, x.s)).length;
+                const upct = rows.length ? Math.round(100 * done / rows.length) : 0;
+                const s1 = {}, s2 = {};
+                for (const x of rows) {
+                  const j1 = idx(x.s, 'STATUS 1'), j2 = idx(x.s, 'STATUS 2');
+                  const v1 = j1 >= 0 ? (String(x.r[j1] || '').trim() || '(Blank)') : 'N/A';
+                  const v2 = j2 >= 0 ? (String(x.r[j2] || '').trim() || '(Blank)') : 'N/A';
+                  s1[v1] = (s1[v1] || 0) + 1;
+                  s2[v2] = (s2[v2] || 0) + 1;
+                }
+                const fmtCounts = obj => Object.entries(obj).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<span class="badge" style="margin:2px">${esc(k)}: ${v}</span>`).join('') || '<span class="muted">None</span>';
+                return `<div class="card"><div class="head" style="display:flex;justify-content:space-between;align-items:center"><span>${esc(u.name)} (${esc(uid)})</span><button class="btn secondary" data-sup-user="${esc(uid)}">${supFilterUser===uid?'Show all':'Filter'}</button></div><div class="body"><div class="bar"><span>Completed (${done}/${rows.length})</span><div class="track"><div class="fill" style="width:${upct}%"></div></div><b>${upct}%</b></div><div style="margin-top:8px"><small class="muted">STATUS 1:</small> ${fmtCounts(s1)}</div><div style="margin-top:6px"><small class="muted">STATUS 2:</small> ${fmtCounts(s2)}</div></div></div>`;
+              }).join('');
+              const filteredRows = allAssigned.filter(x => {
+                if (supFilterUser && !x.assigned.includes(supFilterUser)) return false;
+                if (supSearch && ![x.name, ...x.r, ...x.assigned.map(id => userMap.get(id)?.name || id)].join(' ').toLowerCase().includes(supSearch.toLowerCase())) return false;
+                return true;
+              });
+              $('view').innerHTML = `
+                <div class="metrics">
+                  ${m('Supervised users', supervised.length)}
+                  ${m('Assigned folders', allAssigned.length)}
+                  ${m('Completed', totalDone + ' (' + pct + '%)')}
+                  ${m('Not completed', allAssigned.length - totalDone)}
+                  ${m('Pending requests', pendingReqs.length)}
+                </div>
+                <div class="grid">${userCards || '<div class="card"><div class="body muted">No supervised users assigned yet. Admins can assign a Supervisor in User controller.</div></div>'}</div>
+                <div class="card">
+                  <div class="head">Pending Status Requests from Team · ${pendingReqs.length} <button class="btn secondary" id="supRefreshApp">Refresh</button></div>
+                  <div class="scroll"><table><thead><tr><th>User</th><th>Capability</th><th>ATA / CMM</th><th>Field</th><th>Previous</th><th>Requested</th><th>Final status</th><th>Supervisor comment</th><th>Action</th></tr></thead><tbody>${pendingReqs.map(x => {
+                    const u = userMap.get(String(x.employeeId));
+                    return `<tr><td>${esc(u ? u.name + ' (' + x.employeeId + ')' : x.employeeId)}</td><td>${esc(sheetLabel(x.sheet))}</td><td>${esc(x.ataReference || x.matchKey)}</td><td>${esc(x.field)}</td><td>${esc(x.previousValue)}</td><td>${esc(x.proposedValue)}</td><td><input class="field supFinalStatus" data-id="${esc(x.id)}" value="${esc(x.proposedValue)}" style="min-width:130px"></td><td><textarea class="field supReviewReason" data-id="${esc(x.id)}" rows="2" placeholder="Comment required"></textarea></td><td><button class="btn" data-sup-approve="${esc(x.id)}">Accept</button> <button class="btn red" data-sup-reject="${esc(x.id)}">Reject</button></td></tr>`;
+                  }).join('') || '<tr><td colspan="9">No pending status requests from supervised users</td></tr>'}</tbody></table></div>
+                </div>
+                <div class="card">
+                  <div class="head">Detailed Team Folders · ${filteredRows.length} of ${allAssigned.length}${supFilterUser ? ' (Filtered: ' + esc(userMap.get(supFilterUser)?.name || supFilterUser) + ')' : ''}</div>
+                  <div class="body"><div class="tools"><input class="field" id="supSearchInput" placeholder="Search team folders..." value="${esc(supSearch)}">${supFilterUser ? '<button class="btn secondary" id="supClearFilter">Show all users</button>' : ''}</div></div>
+                  <div class="scroll"><table><thead><tr><th>Assigned User</th><th>Capability</th><th>ATA/CMM</th><th>Part number</th><th>STATUS 1</th><th>STATUS 2</th><th>Supervisor Comment</th></tr></thead><tbody>${filteredRows.slice(0, 100).map(x => {
+                    const cIdx = idx(x.s, 'SUPERVISOR COMMENT');
+                    const curComment = cIdx >= 0 ? (x.r[cIdx] || '') : '';
+                    return `<tr><td>${esc(x.assigned.map(id => (userMap.get(id)?.name || id) + ' (' + id + ')').join(', '))}</td><td>${esc(sheetLabel(x.name))}</td><td>${esc(x.r[x.s.ataCol])}</td><td>${esc(x.r[x.s.partCol])}</td><td>${esc(x.r[idx(x.s, 'STATUS 1')])}</td><td>${esc(x.r[idx(x.s, 'STATUS 2')])}</td><td style="min-width:260px;white-space:nowrap"><input class="field supCommentInput" value="${esc(curComment)}" placeholder="Add comment..." style="width:180px"> <button class="btn secondary" data-sup-comment="${esc(x.name)}:${x.i}">Save</button></td></tr>`;
+                  }).join('') || '<tr><td colspan="7">No matching assigned folders</td></tr>'}</tbody></table></div>
+                </div>`;
+              document.querySelectorAll('[data-sup-user]').forEach(b => b.onclick = () => { supFilterUser = supFilterUser === b.dataset.supUser ? '' : b.dataset.supUser; render(); });
+              if ($('supClearFilter')) $('supClearFilter').onclick = () => { supFilterUser = ''; render(); };
+              $('supSearchInput').oninput = e => { const p = e.target.selectionStart; supSearch = e.target.value; render(); const el = $('supSearchInput'); if (el) { el.focus(); el.setSelectionRange(p, p); } };
+              $('supRefreshApp').onclick = () => withLoading('Refreshing team requests...', async () => { await refreshApprovals().catch(e => approvalError = e.message); render(); });
+              document.querySelectorAll('[data-sup-approve]').forEach(b => b.onclick = () => {
+                const x = approvalItems.find(a => a.id === b.dataset.supApprove);
+                const reason = [...document.querySelectorAll('.supReviewReason')].find(t => t.dataset.id === x.id)?.value.trim();
+                const finalVal = [...document.querySelectorAll('.supFinalStatus')].find(t => t.dataset.id === x.id)?.value;
+                if (!reason) return alert('Enter a supervisor comment');
+                if (confirm('Accept this status update?')) reviewProposal(x, true, reason, finalVal).catch(e => alert(e.message));
+              });
+              document.querySelectorAll('[data-sup-reject]').forEach(b => b.onclick = () => {
+                const x = approvalItems.find(a => a.id === b.dataset.supReject);
+                const reason = [...document.querySelectorAll('.supReviewReason')].find(t => t.dataset.id === x.id)?.value.trim();
+                if (!reason) return alert('Enter a rejection comment');
+                if (confirm('Reject this status update?')) reviewProposal(x, false, reason, '').catch(e => alert(e.message));
+              });
+              document.querySelectorAll('[data-sup-comment]').forEach(b => b.onclick = () => {
+                const [n, i] = b.dataset.supComment.split(':');
+                const val = b.closest('td').querySelector('.supCommentInput').value.trim();
+                saveSupervisorComment(n, +i, val).catch(e => alert(e.message));
+              });
+            }
             function renderMyStatus(){
               const mine=activeSheets().flatMap(name=>db[name].rows.map((r,i)=>({name,r,i,s:db[name]})).filter(x=>getAssigned(x.r,x.s).includes(String(me.employeeId))));
-              const cols=[['Capability',x=>sheetLabel(x.name)],['ATA/CMM',x=>x.r[x.s.ataCol]],['Part number',x=>x.r[x.s.partCol]],['STATUS 1',x=>x.r[idx(x.s,'STATUS 1')]],['STATUS 2',x=>x.r[idx(x.s,'STATUS 2')]],['Owner',x=>x.r[idx(x.s,'OWNER')]],['Inspector ID',x=>x.r[idx(x.s,'INSPECTOR ID')]]];
+              const cols=[['Capability',x=>sheetLabel(x.name)],['ATA/CMM',x=>x.r[x.s.ataCol]],['Part number',x=>x.r[x.s.partCol]],['STATUS 1',x=>x.r[idx(x.s,'STATUS 1')]],['STATUS 2',x=>x.r[idx(x.s,'STATUS 2')]],['Owner',x=>x.r[idx(x.s,'OWNER')]],['Inspector ID',x=>x.r[idx(x.s,'INSPECTOR ID')]],['Supervisor Comment',x=>x.r[idx(x.s,'SUPERVISOR COMMENT')]]];
               const filtered=mine.filter(x=>cols.every(([h,get])=>String(get(x)??'').toLowerCase().includes(String(mineFilters[h]||'').toLowerCase())));
               // Count only the signed-in employee's assigned rows, using official STATUS 1 values.
               // These counts intentionally do not include pending or rejected proposals.
@@ -936,14 +1088,15 @@ html[data-theme="light"] .spinner{border-color:#d6dfeb;border-top-color:#2563eb}
               const statusCards=[...statusCounts.values()].sort((a,b)=>b.count-a.count||a.label.localeCompare(b.label));
               const summaryHtml=`<div class="card"><div class="head">My STATUS 1 Summary · ${mine.length} assigned rows</div><div class="body"><div class="metrics" style="grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px">${statusCards.map(x=>`<div class="metric"><small>${esc(x.label)}</small><b>${x.count}</b></div>`).join('')||'<p class="muted">No assigned records</p>'}</div><p class="muted" style="margin:10px 0 0">Official STATUS 1 values only. Pending and rejected status requests are not counted until approved.</p></div></div>`;
               const canSubmit=['viewer','editor','admin'].includes(me.role);
-              $('view').innerHTML=summaryHtml+`<div class="card"><div class="head">My Assigned Folders · ${filtered.length} of ${mine.length}</div>${myRequestsError?`<p class="note">Request history unavailable: ${esc(myRequestsError)}</p>`:''}<div class="scroll"><table><thead><tr>${cols.map(([h])=>`<th>${esc(h)}<br><input class="field mineFilter" data-key="${esc(h)}" placeholder="Filter" value="${esc(mineFilters[h]||'')}" style="width:125px"></th>`).join('')}<th>Latest request decision</th>${canSubmit?'<th>Submit status for approval</th>':''}</tr></thead><tbody>${filtered.map(x=>`<tr>${cols.map(([,get])=>`<td>${esc(get(x))}</td>`).join('')}<td>${['STATUS 1','STATUS 2'].map(f=>{const p=proposalFor(x.name,x.i,f);return p?`<div><b>${esc(f)}</b>: <span class="badge ${p.state==='approved'?'green':p.state==='rejected'?'bad':'warn'}">${esc(p.state)}</span><small> ${esc(p.proposedValue)}</small>${p.state==='approved'&&p.finalValue&&p.finalValue!==p.proposedValue?`<div>Admin changed to: <b>${esc(p.finalValue)}</b></div>`:''}${p.reviewComment?`<div>Reason: ${esc(p.reviewComment)}</div>`:''}</div>`:''}).join('')||'No requests'}</td>${canSubmit?`<td style="min-width:340px;white-space:nowrap"><select class="field proposedField"><option>STATUS 1</option><option>STATUS 2</option></select> <input class="field proposedValue" placeholder="New status" style="width:125px"> <button class="btn" data-propose="${esc(x.name)}:${x.i}">Submit</button></td>`:''}</tr>`).join('')||`<tr><td colspan="${cols.length+(canSubmit?1:0)}">No matching assigned records</td></tr>`}</tbody></table></div></div>`;
+              $('view').innerHTML=summaryHtml+`<div class="card"><div class="head">My Assigned Folders · ${filtered.length} of ${mine.length}</div>${myRequestsError?`<p class="note">Request history unavailable: ${esc(myRequestsError)}</p>`:''}<div class="scroll"><table><thead><tr>${cols.map(([h])=>`<th>${esc(h)}<br><input class="field mineFilter" data-key="${esc(h)}" placeholder="Filter" value="${esc(mineFilters[h]||'')}" style="width:125px"></th>`).join('')}<th>Latest request decision</th>${canSubmit?'<th>Submit status for approval</th>':''}${canEditAnyCol()?'<th>Action</th>':''}</tr></thead><tbody>${filtered.map(x=>`<tr>${cols.map(([,get])=>`<td>${esc(get(x))}</td>`).join('')}<td>${['STATUS 1','STATUS 2'].map(f=>{const p=proposalFor(x.name,x.i,f);return p?`<div><b>${esc(f)}</b>: <span class="badge ${p.state==='approved'?'green':p.state==='rejected'?'bad':'warn'}">${esc(p.state)}</span><small> ${esc(p.proposedValue)}</small>${p.state==='approved'&&p.finalValue&&p.finalValue!==p.proposedValue?`<div>Admin changed to: <b>${esc(p.finalValue)}</b></div>`:''}${p.reviewedBy?`<div>By: ${esc(p.reviewedBy)}</div>`:''}${p.reviewComment?`<div>Reason: ${esc(p.reviewComment)}</div>`:''}</div>`:''}).join('')||'No requests'}</td>${canSubmit?`<td style="min-width:340px;white-space:nowrap"><select class="field proposedField"><option>STATUS 1</option><option>STATUS 2</option></select> <input class="field proposedValue" placeholder="New status" style="width:125px"> <button class="btn" data-propose="${esc(x.name)}:${x.i}">Submit</button></td>`:''}${canEditAnyCol()?`<td><button class="btn secondary" data-mine-edit="${esc(x.name)}:${x.i}">Edit</button></td>`:''}</tr>`).join('')||`<tr><td colspan="${cols.length+(canSubmit?1:0)}">No matching assigned records</td></tr>`}</tbody></table></div></div>`;
               document.querySelectorAll('.mineFilter').forEach(input=>input.oninput=()=>{const key=input.dataset.key,pos=input.selectionStart;mineFilters[key]=input.value;render();const target=[...document.querySelectorAll('.mineFilter')].find(x=>x.dataset.key===key);if(target){target.focus();target.setSelectionRange(pos,pos)}});
+              document.querySelectorAll('[data-mine-edit]').forEach(b=>b.onclick=()=>{const [n,i]=b.dataset.mineEdit.split(':');open(n,+i)});
               document.querySelectorAll('[data-propose]').forEach(b=>b.onclick=()=>{const td=b.closest('td'),[name,i]=b.dataset.propose.split(':'),field=td.querySelector('.proposedField').value,value=td.querySelector('.proposedValue').value.trim();if(!value)return alert('Enter a new status');proposeStatus(name,+i,field,value).catch(e=>alert(e.message==='Missing or insufficient permissions.'?'Firebase has denied approval submission. Apply the Folder Controller approval rules and test permissions.':e.message))});
             }
             function statusBars(name){const sh=db[name];if(!sh)return '';return ['STATUS 1','STATUS 2'].map(field=>{const j=idx(sh,field);if(j<0)return '';const counts={};for(const r of sh.rows){const v=String(r[j]??'').trim()||'(Blank)';counts[v]=(counts[v]||0)+1}return `<h3>${esc(field)}</h3>`+Object.entries(counts).sort((a,b)=>b[1]-a[1]).map(([label,n])=>bar(label,n,sh.rows.length)).join('')}).join('')}
-            function newSettings(){if(me.role!=='admin')return;$('view').innerHTML=`<div class="grid"><div class="card"><div class="head">Dashboard sheets</div><div class="body">${activeSheets().map(n=>`<label style="display:block;margin:8px"><input type="checkbox" class="dashCheck" value="${esc(n)}" ${dashboardSheets.includes(n)?'checked':''}> ${esc(sheetLabel(n))}</label>`).join('')}<button class="btn" id="dashSave">Save dashboard</button></div></div><div class="card"><div class="head">Expiry settings</div><div class="body"><label>Alert days <input class="field" id="alertDaysInput" type="number" min="0" max="3650" value="${alertDays}"></label><button class="btn" id="alertSave">Save</button></div></div><div class="card"><div class="head">Competency validity</div><div class="body"><input class="field" id="yearsInput" type="number" min="1" max="20" value="${years}"><button class="btn" id="yearsSave">Save</button></div></div><div class="card"><div class="head">Tracking columns</div><div class="body"><button class="btn" id="migrate">Add missing columns to all sheets</button></div></div><div class="card"><div class="head">Column Manager</div><div class="body"><select class="field" id="colSheet">${activeSheets().map(n=>`<option value="${esc(n)}">${esc(sheetLabel(n))}</option>`).join('')}</select><select class="field" id="colChoice"></select><input class="field" id="colName" placeholder="Column name"><div class="tools"><button class="btn" id="colAdd">Add</button><button class="btn secondary" id="colRename">Rename</button><button class="btn red" id="colRemove">Remove</button></div></div></div><div class="card"><div class="head">Roles & Permissions · Visible pages</div><div class="body">${['viewer','editor'].map(role=>`<fieldset><legend>${role}</legend>${['dashboard','alerts','followups','mine','FAA','ECAA','EASA','GACA','FILL SHEET'].map(page=>`<label style="display:inline-block;margin:8px"><input class="roleCheck" data-role="${role}" value="${esc(page)}" type="checkbox" ${(roleVisibility[role]||[]).includes(page)?'checked':''}>${esc(viewTitle(page))}</label>`).join('')}</fieldset>`).join('')}<button class="btn" id="rolesSave">Save permissions</button></div></div><div class="card"><div class="head">Backup JSON</div><div class="body"><p class="muted" style="margin-top:0">Download a full JSON backup of all capability sheets, settings, user profiles, and status approval history.</p><button class="btn" id="backupJsonBtn">Download Backup JSON</button></div></div></div>`;$('dashSave').onclick=async()=>{const chosen=[...document.querySelectorAll('.dashCheck:checked')].map(x=>x.value);if(!chosen.length)return alert('Select a capability');await withLoading('Saving dashboard settings...',async()=>{await setDoc(doc(firestore,'folderController_settings','dashboard'),{sheets:chosen});dashboardSheets=chosen});alert('Saved')};$('alertSave').onclick=async()=>{const n=+$('alertDaysInput').value;if(!Number.isInteger(n)||n<0||n>3650)return alert('Invalid days');await withLoading('Saving expiry settings...',async()=>{await setDoc(doc(firestore,'folderController_settings','alerts'),{days:n});alertDays=n});alert('Saved')};$('yearsSave').onclick=()=>withLoading('Saving validity years...',async()=>{try{await api('settings',{years:+$('yearsInput').value});await load()}catch(e){alert(e.message)}});$('migrate').onclick=()=>migrateColumns().catch(e=>alert(e.message));const populate=()=>{$('colChoice').innerHTML=db[$('colSheet').value].headers.map((h,i)=>`<option value="${i}">${esc(h)}</option>`).join('')};$('colSheet').onchange=populate;populate();async function columnAction(action){const sh=db[$('colSheet').value],i=+$('colChoice').value,n=$('colName').value.trim();if(action!=='remove'&&!n)return alert('Enter column name');if(action==='add'){if(idx(sh,n)>=0)return alert('Already exists');sh.headers.push(n);sh.rows.forEach(r=>r.push(''))}else{if(i===sh.ataCol||i===sh.partCol||COUNT_FIELD(sh.headers[i]))return alert('Protected column');if(!confirm(`${action} ${sh.headers[i]}?`))return;if(action==='rename'){if(idx(sh,n)>=0)return alert('Already exists');sh.headers[i]=n}else{sh.headers.splice(i,1);sh.rows.forEach(r=>r.splice(i,1));if(sh.ataCol>i)sh.ataCol--;if(sh.partCol>i)sh.partCol--}}await withLoading('Updating columns...',async()=>{await saveWhole($('colSheet').value,sh);await load();view='settings';render()})}$('colAdd').onclick=()=>columnAction('add').catch(e=>alert(e.message));$('colRename').onclick=()=>columnAction('rename').catch(e=>alert(e.message));$('colRemove').onclick=()=>columnAction('remove').catch(e=>alert(e.message));$('rolesSave').onclick=()=>withLoading('Saving permissions...',async()=>{const roles={};for(const role of ['viewer','editor'])roles[role]=[...document.querySelectorAll(`.roleCheck[data-role="${role}"]:checked`)].map(x=>x.value);await setDoc(doc(firestore,'folderController_settings','roleVisibility'),{roles});roleVisibility=roles;alert('Saved')});$('backupJsonBtn').onclick=()=>withLoading('Creating backup JSON...',async()=>{const [state,usersRes,approvalsSnap]=await Promise.all([api('state'),api('users'),getDocs(approvalCollection())]);const backup={exportedAt:new Date().toISOString(),exportedBy:{employeeId:me.employeeId,name:me.name},settings:{years,dashboardSheets,alertDays,roleVisibility},sheets:state.sheets,profiles:usersRes.users,statusApprovals:approvalsSnap.docs.map(d=>({id:d.id,...d.data()}))};const blob=new Blob([JSON.stringify(backup,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=`folder-controller-backup-${new Date().toISOString().slice(0,10)}.json`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}).catch(e=>alert(e.message));}
+            function newSettings(){if(me.role!=='admin')return;$('view').innerHTML=`<div class="grid"><div class="card"><div class="head">Dashboard sheets</div><div class="body">${activeSheets().map(n=>`<label style="display:block;margin:8px"><input type="checkbox" class="dashCheck" value="${esc(n)}" ${dashboardSheets.includes(n)?'checked':''}> ${esc(sheetLabel(n))}</label>`).join('')}<button class="btn" id="dashSave">Save dashboard</button></div></div><div class="card"><div class="head">Expiry settings</div><div class="body"><label>Alert days <input class="field" id="alertDaysInput" type="number" min="0" max="3650" value="${alertDays}"></label><button class="btn" id="alertSave">Save</button></div></div><div class="card"><div class="head">Competency validity</div><div class="body"><input class="field" id="yearsInput" type="number" min="1" max="20" value="${years}"><button class="btn" id="yearsSave">Save</button></div></div><div class="card"><div class="head">Tracking columns</div><div class="body"><button class="btn" id="migrate">Add missing columns to all sheets</button></div></div><div class="card"><div class="head">Column Manager</div><div class="body"><select class="field" id="colSheet">${activeSheets().map(n=>`<option value="${esc(n)}">${esc(sheetLabel(n))}</option>`).join('')}</select><select class="field" id="colChoice"></select><input class="field" id="colName" placeholder="Column name"><div class="tools"><button class="btn" id="colAdd">Add</button><button class="btn secondary" id="colRename">Rename</button><button class="btn red" id="colRemove">Remove</button></div></div></div><div class="card"><div class="head">Roles & Permissions · Visible pages</div><div class="body">${['viewer','editor','supervisor'].map(role=>`<fieldset><legend>${role}</legend>${['dashboard','alerts','followups','mine','supervisor','FAA','ECAA','EASA','GACA','FILL SHEET'].map(page=>`<label style="display:inline-block;margin:8px"><input class="roleCheck" data-role="${role}" value="${esc(page)}" type="checkbox" ${(roleVisibility[role]||[]).includes(page)?'checked':''}>${esc(viewTitle(page))}</label>`).join('')}</fieldset>`).join('')}<button class="btn" id="rolesSave">Save permissions</button></div></div><div class="card"><div class="head">Roles & Permissions · Column modification access</div><div class="body"><p class="muted" style="margin-top:0">Select which columns viewers and editors are allowed to modify.</p>${['viewer','editor','supervisor'].map(role=>`<fieldset><legend>${role}</legend>${[...new Set(activeSheets().flatMap(n=>db[n].headers))].map(col=>`<label style="display:inline-block;margin:8px"><input class="colAccessCheck" data-role="${role}" value="${esc(col)}" type="checkbox" ${(roleColumnAccess[role]||[]).includes(col)?'checked':''}>${esc(col)}</label>`).join('')}</fieldset>`).join('')}<button class="btn" id="colAccessSave" style="margin-top:8px">Save column access</button></div></div><div class="card"><div class="head">Backup JSON</div><div class="body"><p class="muted" style="margin-top:0">Download a full JSON backup of all capability sheets, settings, user profiles, and status approval history.</p><button class="btn" id="backupJsonBtn">Download Backup JSON</button></div></div></div>`;$('dashSave').onclick=async()=>{const chosen=[...document.querySelectorAll('.dashCheck:checked')].map(x=>x.value);if(!chosen.length)return alert('Select a capability');await withLoading('Saving dashboard settings...',async()=>{await setDoc(doc(firestore,'folderController_settings','dashboard'),{sheets:chosen});dashboardSheets=chosen});alert('Saved')};$('alertSave').onclick=async()=>{const n=+$('alertDaysInput').value;if(!Number.isInteger(n)||n<0||n>3650)return alert('Invalid days');await withLoading('Saving expiry settings...',async()=>{await setDoc(doc(firestore,'folderController_settings','alerts'),{days:n});alertDays=n});alert('Saved')};$('yearsSave').onclick=()=>withLoading('Saving validity years...',async()=>{try{await api('settings',{years:+$('yearsInput').value});await load()}catch(e){alert(e.message)}});$('migrate').onclick=()=>migrateColumns().catch(e=>alert(e.message));const populate=()=>{$('colChoice').innerHTML=db[$('colSheet').value].headers.map((h,i)=>`<option value="${i}">${esc(h)}</option>`).join('')};$('colSheet').onchange=populate;populate();async function columnAction(action){const sh=db[$('colSheet').value],i=+$('colChoice').value,n=$('colName').value.trim();if(action!=='remove'&&!n)return alert('Enter column name');if(action==='add'){if(idx(sh,n)>=0)return alert('Already exists');sh.headers.push(n);sh.rows.forEach(r=>r.push(''))}else{if(i===sh.ataCol||i===sh.partCol||COUNT_FIELD(sh.headers[i]))return alert('Protected column');if(!confirm(`${action} ${sh.headers[i]}?`))return;if(action==='rename'){if(idx(sh,n)>=0)return alert('Already exists');sh.headers[i]=n}else{sh.headers.splice(i,1);sh.rows.forEach(r=>r.splice(i,1));if(sh.ataCol>i)sh.ataCol--;if(sh.partCol>i)sh.partCol--}}await withLoading('Updating columns...',async()=>{await saveWhole($('colSheet').value,sh);await load();view='settings';render()})}$('colAdd').onclick=()=>columnAction('add').catch(e=>alert(e.message));$('colRename').onclick=()=>columnAction('rename').catch(e=>alert(e.message));$('colRemove').onclick=()=>columnAction('remove').catch(e=>alert(e.message));$('rolesSave').onclick=()=>withLoading('Saving permissions...',async()=>{const roles={};for(const role of ['viewer','editor','supervisor'])roles[role]=[...document.querySelectorAll(`.roleCheck[data-role="${role}"]:checked`)].map(x=>x.value);await setDoc(doc(firestore,'folderController_settings','roleVisibility'),{roles});roleVisibility=roles;alert('Saved')});$('colAccessSave').onclick=()=>withLoading('Saving column permissions...',async()=>{const roles={};for(const role of ['viewer','editor','supervisor'])roles[role]=[...document.querySelectorAll(`.colAccessCheck[data-role="${role}"]:checked`)].map(x=>x.value);await setDoc(doc(firestore,'folderController_settings','roleColumnAccess'),{roles});roleColumnAccess=roles;alert('Saved')});$('backupJsonBtn').onclick=()=>withLoading('Creating backup JSON...',async()=>{const [state,usersRes,approvalsSnap]=await Promise.all([api('state'),api('users'),getDocs(approvalCollection())]);const backup={exportedAt:new Date().toISOString(),exportedBy:{employeeId:me.employeeId,name:me.name},settings:{years,dashboardSheets,alertDays,roleVisibility,roleColumnAccess},sheets:state.sheets,profiles:usersRes.users,statusApprovals:approvalsSnap.docs.map(d=>({id:d.id,...d.data()}))};const blob=new Blob([JSON.stringify(backup,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=`folder-controller-backup-${new Date().toISOString().slice(0,10)}.json`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}).catch(e=>alert(e.message));}
             function render() {if(me&&me.role!=='admin'&&view!=='password'&&!(roleVisibility[me.role]||[]).includes(view))view='mine';
-                if (!db[view] && !['dashboard', 'alerts', 'followups', 'settings', 'users', 'password', 'mine', 'approvals'].includes(view))
+                if (!db[view] && !['dashboard', 'alerts', 'followups', 'settings', 'users', 'password', 'mine', 'approvals', 'supervisor'].includes(view))
                     view = 'dashboard';
                 $('title').textContent = viewTitle(view);
                 document.querySelectorAll('.nav').forEach(b => b.classList.toggle('active', b.dataset.view === view));
@@ -962,6 +1115,7 @@ html[data-theme="light"] .spinner{border-color:#d6dfeb;border-top-color:#2563eb}
                 if(view==='alerts'||view==='followups'){renderDue();return}
                 if(view==='dashboard'){$('view').innerHTML=`<div class="metrics">${dashboardSheets.filter(n=>db[n]).map(n=>m(sheetLabel(n)+' rows',db[n].rows.length)).join('')}</div><div class="grid">${dashboardSheets.filter(n=>db[n]).map(n=>`<div class="card"><div class="head">${esc(sheetLabel(n))} · Status 1 and Status 2</div><div class="body">${statusBars(n)}</div></div>`).join('')}</div>`;return}
                 if(view==='approvals'){renderApprovals();return}
+                if(view==='supervisor'){renderSupervisor();return}
                 if(view==='mine'){renderMyStatus();return}
                 if(false){
                  const mine=activeSheets().flatMap(name=>db[name].rows.map((r,i)=>({name,r,i,s:db[name]})).filter(x=>getAssigned(x.r,x.s).includes(String(me.employeeId))));
@@ -990,12 +1144,12 @@ html[data-theme="light"] .spinner{border-color:#d6dfeb;border-top-color:#2563eb}
                 rows = rows.filter(o => Object.entries(filters).every( ([i,v]) => String(o.r[i] ?? '').toLowerCase().includes(v.toLowerCase())));
                 if(ataFilter)rows=rows.filter(o=>ataOf(o.r,s)===ataFilter);
                 const shown = rows.slice(page * 35, (page + 1) * 35);
-                $('view').innerHTML = `<div class="tools"><input class="field" id="search" placeholder="Search all columns" value="${esc(search)}"><select class="field" id="ataFilter"><option value="">All ATA / CMM references</option>${uniqueAta(name).map(a=>`<option value="${esc(a)}" ${ataFilter===a?'selected':''}>${esc(a)}</option>`).join('')}</select>${me.role === 'admin' ? '<button class="btn" id="add">+ Add row</button>' : ''}</div><div class="card"><div class="head">${esc(sheetLabel(name))} · ${rows.length} records</div><div class="scroll"><table><thead><tr>${s.headers.map( (h, i) => `<th>${esc(h)}<br><input class="field colfilter" data-i="${i}" placeholder="Filter" value="${esc(filters[i] || '')}"></th>`).join('')}<th>Select</th><th>Action</th></tr></thead><tbody>${shown.map(o => `<tr>${s.headers.map( (h, i) => `<td>${esc(o.r[i])}</td>`).join('')}<td><input type="checkbox" class="rowSelect" ${me.role!=='admin'?'disabled':''} data-row="${o.i}" ${selectedRows.has(o.i)?'checked':''}></td><td>${me.role === 'admin' ? `<button class="btn secondary" data-edit="${o.i}">Edit</button>` : ''}</td></tr>`).join('') || '<tr><td>No matching records</td></tr>'}</tbody></table></div><div class="pager">${rows.length ? page * 35 + 1 : 0}–${Math.min(rows.length, (page + 1) * 35)} of ${rows.length} <button class="btn secondary" id="prev" ${page === 0 ? 'disabled' : ''}>‹</button><button class="btn secondary" id="next" ${(page + 1) * 35 >= rows.length ? 'disabled' : ''}>›</button></div></div>`;
-                if(me.role==='admin'){
-                 const barBox=document.createElement('div');barBox.className='card';barBox.innerHTML=`<div class="head">Bulk Actions & Assignments · ${selectedRows.size} selected</div><div class="body"><div class="tools"><button class="btn secondary" id="selectVisible">Select visible rows</button><button class="btn secondary" id="clearSelected">Clear selection</button><select class="field" id="bulkColumn">${s.headers.filter(h=>!COUNT_FIELD(h)).map(h=>`<option>${esc(h)}</option>`).join('')}</select><select class="field" id="bulkMode"><option value="append">Append text</option><option value="prepend">Prepend text</option><option value="replace">Replace field</option><option value="remove">Remove matching text</option><option value="clear">Clear field</option></select><input class="field" id="bulkText" placeholder="Text"><button class="btn" id="applyBulk">Apply to selected</button></div><div class="tools"><select class="field" id="assignId"><option value="">Assign selected rows to employee...</option>${userDirectory.map(u=>`<option value="${esc(u.employeeId)}">${esc(u.employeeId)} · ${esc(u.name)}</option>`).join('')}</select><input class="field" id="manualAssignId" inputmode="numeric" placeholder="Employee ID if not listed"><button class="btn" id="assignRows">Assign selected</button></div></div>`;$('view').prepend(barBox);
+                $('view').innerHTML = `<div class="tools"><input class="field" id="search" placeholder="Search all columns" value="${esc(search)}"><select class="field" id="ataFilter"><option value="">All ATA / CMM references</option>${uniqueAta(name).map(a=>`<option value="${esc(a)}" ${ataFilter===a?'selected':''}>${esc(a)}</option>`).join('')}</select>${me.role === 'admin' ? '<button class="btn" id="add">+ Add row</button>' : ''}</div><div class="card"><div class="head">${esc(sheetLabel(name))} · ${rows.length} records</div><div class="scroll"><table><thead><tr>${s.headers.map( (h, i) => `<th>${esc(h)}<br><input class="field colfilter" data-i="${i}" placeholder="Filter" value="${esc(filters[i] || '')}"></th>`).join('')}<th>Select</th><th>Action</th></tr></thead><tbody>${shown.map(o => `<tr>${s.headers.map( (h, i) => `<td>${esc(o.r[i])}</td>`).join('')}<td><input type="checkbox" class="rowSelect" ${!canEditAnyCol()||!isAssignedToMe(o.r,s)?'disabled':''} data-row="${o.i}" ${selectedRows.has(o.i)?'checked':''}></td><td>${canEditAnyCol()&&isAssignedToMe(o.r,s) ? `<button class="btn secondary" data-edit="${o.i}">Edit</button>` : ''}</td></tr>`).join('') || '<tr><td>No matching records</td></tr>'}</tbody></table></div><div class="pager">${rows.length ? page * 35 + 1 : 0}–${Math.min(rows.length, (page + 1) * 35)} of ${rows.length} <button class="btn secondary" id="prev" ${page === 0 ? 'disabled' : ''}>‹</button><button class="btn secondary" id="next" ${(page + 1) * 35 >= rows.length ? 'disabled' : ''}>›</button></div></div>`;
+                if(canEditAnyCol()){
+                 const barBox=document.createElement('div');barBox.className='card';barBox.innerHTML=`<div class="head">Bulk Actions${me.role==='admin'?' & Assignments':''} · ${selectedRows.size} selected</div><div class="body"><div class="tools"><button class="btn secondary" id="selectVisible">Select visible rows</button><button class="btn secondary" id="clearSelected">Clear selection</button><select class="field" id="bulkColumn">${s.headers.filter(h=>canEditCol(h)).map(h=>`<option>${esc(h)}</option>`).join('')}</select><select class="field" id="bulkMode"><option value="append">Append text</option><option value="prepend">Prepend text</option><option value="replace">Replace field</option><option value="remove">Remove matching text</option><option value="clear">Clear field</option></select><input class="field" id="bulkText" placeholder="Text"><button class="btn" id="applyBulk">Apply to selected</button></div>${me.role==='admin'?`<div class="tools"><select class="field" id="assignId"><option value="">Assign selected rows to employee...</option>${userDirectory.map(u=>`<option value="${esc(u.employeeId)}">${esc(u.employeeId)} · ${esc(u.name)}</option>`).join('')}</select><input class="field" id="manualAssignId" inputmode="numeric" placeholder="Employee ID if not listed"><button class="btn" id="assignRows">Assign selected</button></div>`:''}</div>`;$('view').prepend(barBox);
                  document.querySelectorAll('.rowSelect').forEach(x=>x.onchange=()=>{if(x.checked)selectedRows.add(+x.dataset.row);else selectedRows.delete(+x.dataset.row)});
-                 $('selectVisible').onclick=()=>{shown.forEach(o=>selectedRows.add(o.i));render()};$('clearSelected').onclick=()=>{selectedRows.clear();render()};
-                 $('applyBulk').onclick=()=>bulkAction(name).catch(e=>alert(e.message));$('assignRows').onclick=()=>assignRows(name).catch(e=>alert(e.message));
+                 $('selectVisible').onclick=()=>{shown.forEach(o=>{if(isAssignedToMe(o.r,s))selectedRows.add(o.i)});render()};$('clearSelected').onclick=()=>{selectedRows.clear();render()};
+                 $('applyBulk').onclick=()=>bulkAction(name).catch(e=>alert(e.message));if($('assignRows'))$('assignRows').onclick=()=>assignRows(name).catch(e=>alert(e.message));
                 }
                 $('ataFilter').onchange=e=>{ataFilter=e.target.value;page=0;render()};
                 $('search').oninput = e => {
@@ -1031,7 +1185,7 @@ html[data-theme="light"] .spinner{border-color:#d6dfeb;border-top-color:#2563eb}
                 if ($('add'))
                     $('add').onclick = () => open(name, -1)
             }
-            function open(name, i) {if(me.role!=='admin')return alert('Only administrators can edit sheet records. Use My Assigned Folders to submit status changes.');
+            function open(name, i) {if(me.role!=='admin' && (i < 0 || !canEditAnyCol()))return alert('Only administrators or authorized roles can edit sheet records. Use My Assigned Folders to submit status changes.');if(me.role!=='admin' && !isAssignedToMe(db[name].rows[i], db[name]))return alert('You can only update folders assigned to your Employee ID.');
                 edit = {
                     name,
                     i
@@ -1039,22 +1193,22 @@ html[data-theme="light"] .spinner{border-color:#d6dfeb;border-top-color:#2563eb}
                 const s = db[name]
                   , r = i < 0 ? [] : s.rows[i];
                 $('modalTitle').textContent = (i < 0 ? 'Add' : 'Edit') + ' · ' + sheetLabel(name);
-                $('modalBody').innerHTML = s.headers.map( (h, j) => `<div class="group"><label>${esc(h)}</label><input class="field" data-col="${j}" ${/DATE/i.test(h) && !/COUNT/i.test(h) ? 'type="date"' : ''} ${/COUNT\s*DOWN/i.test(h) ? 'readonly' : ''} value="${esc(r[j] || '')}"></div>`).join('');
-                $('delete').classList.toggle('hidden', i < 0);
+                $('modalBody').innerHTML = s.headers.map( (h, j) => { const editable = canEditCol(h); return `<div class="group"><label>${esc(h)}</label><input class="field" data-col="${j}" ${/DATE/i.test(h) && !/COUNT/i.test(h) ? 'type="date"' : ''} ${!editable ? 'disabled style="opacity:0.65"' : ''} value="${esc(r[j] || '')}"></div>`; }).join('');
+                $('delete').classList.toggle('hidden', i < 0 || me.role !== 'admin');
                 $('modalbg').classList.add('show')
             }
             function close() {
                 edit = null;
                 $('modalbg').classList.remove('show')
             }
-            async function saveEdit() {if(me.role!=='admin')return alert('Admin only');
+            async function saveEdit() {if(me.role!=='admin' && (!edit || edit.i < 0 || !canEditAnyCol()))return alert('Admin only');
                 if (!edit)
                     return;
                 const {name, i} = edit
                   , s = db[name]
                   , r = i < 0 ? Array(s.headers.length).fill('') : [...s.rows[i]];
                 document.querySelectorAll('#modalBody [data-col]').forEach(x => {
-                    if (!x.readOnly)
+                    if (!x.readOnly && !x.disabled && canEditCol(s.headers[+x.dataset.col]))
                         r[+x.dataset.col] = x.value
                 }
                 );
@@ -1110,7 +1264,7 @@ html[data-theme="light"] .spinner{border-color:#d6dfeb;border-top-color:#2563eb}
             async function usersView() {
                 try {
                     const v = await withLoading('Loading users...', () => api('users'));
-                    $('view').innerHTML = `<div class="card"><div class="head">👥 User Controller · Employee ID accounts</div><div class="body"><div class="tools"><input class="field" id="uId" inputmode="numeric" placeholder="Employee ID"><input class="field" id="uName" placeholder="Full name"><input class="field" id="uPass" type="password" placeholder="Initial/reset password (12+)"><select class="field" id="uRole"><option>viewer</option><option>editor</option><option>admin</option></select><label><input id="uActive" type="checkbox" checked> Active</label><button class="btn" id="uSave">Save user</button></div><p class="muted">Password changes are optional. Existing users: leave password blank. Admin password reset requires Firebase Console or trusted Admin SDK on Spark.</p><div class="scroll"><table><tr><th>Employee ID</th><th>Name</th><th>Role</th><th>Active</th><th>Action</th></tr>${v.users.map(u => `<tr><td>${esc(u.employeeId)}</td><td>${esc(u.name)}</td><td>${esc(u.role)}</td><td>${u.active ? 'Yes' : 'No'}</td><td><button class="btn secondary" data-user="${esc(u.employeeId)}">Select</button></td></tr>`).join('')}</table></div></div></div>`;
+                    $('view').innerHTML = `<div class="card"><div class="head">👥 User Controller · Employee ID accounts</div><div class="body"><div class="tools"><input class="field" id="uId" inputmode="numeric" placeholder="Employee ID"><input class="field" id="uName" placeholder="Full name"><input class="field" id="uPass" type="password" placeholder="Initial/reset password (12+)"><select class="field" id="uRole"><option>viewer</option><option>editor</option><option>supervisor</option><option>admin</option></select><select class="field" id="uSupervisor"><option value="">No supervisor</option>${v.users.filter(u=>u.role==='supervisor'||u.role==='admin').map(u=>`<option value="${esc(u.employeeId)}">Supervisor: ${esc(u.name)} (${esc(u.employeeId)})</option>`).join('')}</select><label><input id="uActive" type="checkbox" checked> Active</label><button class="btn" id="uSave">Save user</button></div><p class="muted">Password changes are optional. Existing users: leave password blank. Admin password reset requires Firebase Console or trusted Admin SDK on Spark.</p><div class="scroll"><table><tr><th>Employee ID</th><th>Name</th><th>Role</th><th>Supervisor ID</th><th>Active</th><th>Action</th></tr>${v.users.map(u => `<tr><td>${esc(u.employeeId)}</td><td>${esc(u.name)}</td><td>${esc(u.role)}</td><td>${esc(u.supervisorId||'')}</td><td>${u.active ? 'Yes' : 'No'}</td><td><button class="btn secondary" data-user="${esc(u.employeeId)}">Select</button></td></tr>`).join('')}</table></div></div></div>`;
                     $('uSave').onclick = async () => {
                         try {
                             await withLoading('Saving user...', async () => {
@@ -1119,6 +1273,7 @@ html[data-theme="light"] .spinner{border-color:#d6dfeb;border-top-color:#2563eb}
                                 name: $('uName').value,
                                 password: $('uPass').value,
                                 role: $('uRole').value,
+                                supervisorId: $('uSupervisor').value,
                                 active: $('uActive').checked
                             });
                                 await usersView()
@@ -1133,6 +1288,7 @@ html[data-theme="light"] .spinner{border-color:#d6dfeb;border-top-color:#2563eb}
                         $('uId').value = u.employeeId;
                         $('uName').value = u.name;
                         $('uRole').value = u.role;
+                        $('uSupervisor').value = u.supervisorId || '';
                         $('uActive').checked = u.active;
                         $('uPass').value = ''
                     }
