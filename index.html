@@ -337,7 +337,13 @@
                     padding: 12px
                 }
             }
-        </style>
+        
+/* Keep row actions readable in wide, horizontally scrollable sheets. */
+.scroll table th:last-child,.scroll table td:last-child{min-width:116px;width:116px;white-space:nowrap;text-align:center;vertical-align:middle}
+.scroll table th:nth-last-child(2):has(+ th:last-child),.scroll table td:nth-last-child(2):has(+ td:last-child){min-width:70px;text-align:center;vertical-align:middle}
+.scroll table button.btn[data-edit],.scroll table button.btn[data-mine],.scroll table button.btn[data-due]{display:inline-flex;align-items:center;justify-content:center;min-width:78px;min-height:36px;padding:8px 14px;white-space:nowrap;word-break:normal;overflow-wrap:normal;line-height:1.25;border-radius:8px}
+.scroll table td:last-child{overflow-wrap:normal;word-break:normal}
+</style>
     </head>
     <body>
         <div id="login" class="login">
