@@ -364,7 +364,15 @@ html[data-theme="light"] .modalfoot,html[data-theme="light"] .head{border-color:
 html[data-theme="light"] .track{background:#e2eaf5}
 html[data-theme="light"] .modalbg{background:#0b193b99}
 #themeToggle{white-space:nowrap;min-width:100px}
-.badge{display:inline-block;padding:3px 8px;border-radius:8px;background:#26456c;color:#dbeafe}.badge.green{background:#14532d;color:#bbf7d0}.badge.bad{background:#7f1d1d;color:#fecaca}.badge.warn{background:#78350f;color:#fde68a}</style>
+.badge{display:inline-block;padding:3px 8px;border-radius:8px;background:#26456c;color:#dbeafe}.badge.green{background:#14532d;color:#bbf7d0}.badge.bad{background:#7f1d1d;color:#fecaca}.badge.warn{background:#78350f;color:#fde68a}
+.loadingbg{display:none;position:fixed;inset:0;background:rgba(8,14,28,0.72);backdrop-filter:blur(2px);align-items:center;justify-content:center;z-index:200}
+.loadingbg.show{display:flex}
+.loadingcard{background:#111b2d;border:1px solid #334661;border-radius:12px;padding:22px 28px;display:flex;align-items:center;gap:14px;box-shadow:0 12px 32px rgba(0,0,0,0.45);min-width:220px}
+.spinner{width:24px;height:24px;border:3px solid #29374f;border-top-color:#60a5fa;border-radius:50%;animation:fcspin .75s linear infinite;flex-shrink:0}
+@keyframes fcspin{to{transform:rotate(360deg)}}
+html[data-theme="light"] .loadingbg{background:rgba(242,245,250,0.78)}
+html[data-theme="light"] .loadingcard{background:#fff;color:#17263d;border-color:#d6dfeb}
+html[data-theme="light"] .spinner{border-color:#d6dfeb;border-top-color:#2563eb}</style>
     </head>
     <body>
         <div id="login" class="login">
@@ -380,16 +388,16 @@ html[data-theme="light"] .modalbg{background:#0b193b99}
         <div class="app hidden" id="app">
             <aside>
                 <h2>▣ Folder Controller</h2>
-                <p class="muted">MRO Capability</p>
+                <p class="muted">Electric shop capabilities</p>
                 <button class="nav" data-view="dashboard">▦ Dashboard</button>
                 <button class="nav" data-view="alerts">⚠ Expiry alerts</button>
                 <button class="nav" data-view="followups">◷ Follow-up tracker</button>
-                <button class="nav" data-view="mine">▣ My Assigned Rows</button>
+                <button class="nav" data-view="mine">▣ My Assigned Folders</button>
                 <button class="nav adminonly" data-view="approvals">✓ Status Approvals</button>
                 <button class="nav adminonly" data-view="users">♙ User controller</button>
                 <button class="nav adminonly" data-view="settings">⚙ Admin settings</button>
                 <button class="nav" data-view="password">🔑 Change password</button>
-                <p class="muted">SHEETS</p>
+                <p class="muted">Capabilities</p>
                 <div id="sheetNav"></div>
             </aside>
             <main>
@@ -418,10 +426,16 @@ html[data-theme="light"] .modalbg{background:#0b193b99}
                 </div>
             </div>
         </div>
+        <div class="loadingbg" id="loadingOverlay" role="status" aria-live="polite">
+            <div class="loadingcard">
+                <div class="spinner" aria-hidden="true"></div>
+                <div id="loadingText">Loading...</div>
+            </div>
+        </div>
         <script type="module">
             import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
             import {getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, updatePassword, reauthenticateWithCredential, EmailAuthProvider, signOut} from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js';
-            import {getFirestore, doc, getDoc, getDocs, collection, setDoc, writeBatch, query, where} from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
+            import {getFirestore, doc, getDoc, getDocs, collection, setDoc, writeBatch, runTransaction, query, where} from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
             const firebaseConfig = {
                 "apiKey": "AIzaSyBmVe4COOYoXIFuHTBppL2cm8vY78aLaek",
                 "authDomain": "protrack-e9960.firebaseapp.com",
@@ -456,6 +470,30 @@ html[data-theme="light"] .modalbg{background:#0b193b99}
                 '\'': '&#39;'
             }[c]))
               , idx = (s, n) => s.headers.findIndex(h => String(h).toUpperCase().replace(/[^A-Z0-9]/g, '') === n.toUpperCase().replace(/[^A-Z0-9]/g, ''));
+            const sheetLabel = n => n === 'FILL SHEET' ? 'Fill All' : n;
+            const viewTitle = v => v === 'mine' ? 'Mine' : sheetLabel(v);
+            let loadingDepth = 0;
+            function showLoading(msg = 'Loading...') {
+                loadingDepth++;
+                const el = $('loadingOverlay'), txt = $('loadingText');
+                if (txt) txt.textContent = msg;
+                if (el) el.classList.add('show');
+            }
+            function hideLoading() {
+                loadingDepth = Math.max(0, loadingDepth - 1);
+                if (loadingDepth === 0) {
+                    const el = $('loadingOverlay');
+                    if (el) el.classList.remove('show');
+                }
+            }
+            async function withLoading(msg, fn) {
+                showLoading(msg);
+                try {
+                    return await fn();
+                } finally {
+                    hideLoading();
+                }
+            }
             let db = {}
               , me = null
               , years = 1
@@ -722,7 +760,7 @@ html[data-theme="light"] .modalbg{background:#0b193b99}
                 popupDue();notifyDecisions()
             }
             function nav() {
-                $('sheetNav').innerHTML = Object.keys(db).filter(n => n !== '__archive').map(n => `<button class="nav" data-view="${esc(n)}">▤ ${esc(n)} (${db[n].rows.length})</button>`).join('');
+                $('sheetNav').innerHTML = Object.keys(db).filter(n => n !== '__archive').map(n => `<button class="nav" data-view="${esc(n)}">▤ ${esc(sheetLabel(n))} (${db[n].rows.length})</button>`).join('');
                 document.querySelectorAll('.nav').forEach(b=>{if(me.role!=='admin'&&b.dataset.view!=='password')b.classList.toggle('hidden',!(roleVisibility[me.role]||[]).includes(b.dataset.view))});document.querySelectorAll('.nav').forEach(b => b.onclick = () => {
                     view = b.dataset.view;
                     page = 0;
@@ -751,12 +789,12 @@ html[data-theme="light"] .modalbg{background:#0b193b99}
             const activeSheets=()=>SHEETS.filter(n=>db[n]);
             function ensureColumns(s){let changed=false;for(const h of REQUIRED_COLUMNS){if(idx(s,h)<0){s.headers.push(h);s.rows.forEach(r=>r.push(''));changed=true}}for(const r of s.rows)while(r.length<s.headers.length)r.push('');return changed}
             async function saveWhole(name,s){await setDoc(sheetRef(name),packSheet(s))}
-            async function migrateColumns(){if(me.role!=='admin')throw Error('Admin only');if(!confirm('Add missing tracking columns to all five sheets? Existing values will be preserved.'))return;for(const name of activeSheets()){const s=db[name];if(ensureColumns(s))await saveWhole(name,s)}alert('Tracking columns added.');await load();view='settings';render()}
+            async function migrateColumns(){if(me.role!=='admin')throw Error('Admin only');if(!confirm('Add missing tracking columns to all five capabilities? Existing values will be preserved.'))return;await withLoading('Adding tracking columns...',async()=>{for(const name of activeSheets()){const s=db[name];if(ensureColumns(s))await saveWhole(name,s)}alert('Tracking columns added.');await load();view='settings';render()})}
             async function directory(){const v=await api('users');userDirectory=v.users;return userDirectory}
             function getAssigned(r,s){let i=idx(s,'ASSIGNED EMPLOYEE ID');return i>=0?String(r[i]||'').split(/[,;\s]+/).filter(Boolean):[]}
             async function bulkSave(name,changes){const snap=await getDoc(sheetRef(name));if(!snap.exists())throw Error('Sheet missing');const s=unpackSheet(snap.data());for(const [i,row] of changes){if(i<0||i>=s.rows.length)throw Error('Row changed; refresh');s.rows[i]=row}await saveWhole(name,s)}
-            async function bulkAction(name){if(me.role==='viewer')return alert('Read only');if(!selectedRows.size)return alert('Select rows first');const s=db[name],column=$('bulkColumn').value,operation=$('bulkMode').value,text=$('bulkText').value,j=idx(s,column);if(j<0||COUNT_FIELD(column))return alert('Select an editable column');if(operation==='remove'&&!text)return alert('Enter the text to remove');const changes=[...selectedRows].map(i=>{const row=[...s.rows[i]],old=String(row[j]??'');row[j]=operation==='append'?old+text:operation==='prepend'?text+old:operation==='remove'?old.split(text).join(''):operation==='clear'?'':text;return [i,row]});if(!confirm(`Apply ${operation} to ${changes.length} rows in ${name}?`))return;await bulkSave(name,changes);selectedRows.clear();await load();view=name;render()}
-            async function assignRows(name){if(me.role==='viewer')return alert('Read only');if(!selectedRows.size)return alert('Select rows first');const id=$('manualAssignId').value.trim()||$('assignId').value;if(!/^\d{3,12}$/.test(id))return alert('Enter a valid employee ID');const s=db[name];let j=idx(s,'ASSIGNED EMPLOYEE ID');if(j<0){s.headers.push('ASSIGNED EMPLOYEE ID');s.rows.forEach(r=>r.push(''));j=s.headers.length-1}for(const i of selectedRows)s.rows[i][j]=id;if(!confirm(`Assign ${selectedRows.size} rows to employee ${id}?`))return;await saveWhole(name,s);selectedRows.clear();await load();view=name;render()}
+            async function bulkAction(name){if(me.role==='viewer')return alert('Read only');if(!selectedRows.size)return alert('Select rows first');const s=db[name],column=$('bulkColumn').value,operation=$('bulkMode').value,text=$('bulkText').value,j=idx(s,column);if(j<0||COUNT_FIELD(column))return alert('Select an editable column');if(operation==='remove'&&!text)return alert('Enter the text to remove');const changes=[...selectedRows].map(i=>{const row=[...s.rows[i]],old=String(row[j]??'');row[j]=operation==='append'?old+text:operation==='prepend'?text+old:operation==='remove'?old.split(text).join(''):operation==='clear'?'':text;return [i,row]});if(!confirm(`Apply ${operation} to ${changes.length} rows in ${sheetLabel(name)}?`))return;await withLoading(`Updating ${changes.length} rows in ${sheetLabel(name)}...`,async()=>{await bulkSave(name,changes);selectedRows.clear();await load();view=name;render()})}
+            async function assignRows(name){if(me.role==='viewer')return alert('Read only');if(!selectedRows.size)return alert('Select rows first');const id=$('manualAssignId').value.trim()||$('assignId').value;if(!/^\d{3,12}$/.test(id))return alert('Enter a valid employee ID');const s=db[name];let j=idx(s,'ASSIGNED EMPLOYEE ID');if(j<0){s.headers.push('ASSIGNED EMPLOYEE ID');s.rows.forEach(r=>r.push(''));j=s.headers.length-1}for(const i of selectedRows)s.rows[i][j]=id;if(!confirm(`Assign ${selectedRows.size} rows to employee ${id}?`))return;await withLoading(`Assigning ${selectedRows.size} rows...`,async()=>{await saveWhole(name,s);selectedRows.clear();await load();view=name;render()})}
             const normalized=v=>String(v??'').toUpperCase().replace(/[^A-Z0-9]/g,'');
             const ataOf=(r,s)=>{const i=s.ataCol;return normalized(i>=0?r[i]:'')};
             const partOf=(r,s)=>{const i=s.partCol;return normalized(i>=0?r[i]:'')};
@@ -776,8 +814,9 @@ html[data-theme="light"] .modalbg{background:#0b193b99}
                 }counts[name]=found;
               }
               const toAdd=[...combined].filter(([k])=>!existing.has(k));
-              const preview=`${combined.size} unique MATCH KEY values across regulatory sheets. ${toAdd.length} missing from FILL SHEET. ${existing.size} existing keyed FILL SHEET rows retained. Continue?`;
+              const preview=`${combined.size} unique MATCH KEY values across regulatory capabilities. ${toAdd.length} missing from Fill All. ${existing.size} existing keyed Fill All rows retained. Continue?`;
               if(!confirm(preview))return;
+              await withLoading('Synchronizing Fill All...',async()=>{
               const next={...fill,headers:[...fill.headers],rows:fill.rows.map(r=>[...r])};
               if(idx(next,'MATCH KEY')<0){next.headers.push('MATCH KEY');next.rows.forEach(r=>r.push(''))}
               if(idx(next,'FOUND ON SHEETS')<0){next.headers.push('FOUND ON SHEETS');next.rows.forEach(r=>r.push(''))}
@@ -789,26 +828,63 @@ html[data-theme="light"] .modalbg{background:#0b193b99}
                 next.rows.push(row);
               }
               await saveWhole('FILL SHEET',next);
-              alert(`FILL SHEET synchronized: ${toAdd.length} new rows; ${next.rows.length} total. Existing rows preserved.`);
-              await load();view='FILL SHEET';render();
+              alert(`Fill All synchronized: ${toAdd.length} new rows; ${next.rows.length} total. Existing rows preserved.`);
+              await load();view='FILL SHEET';render()});
             }
             const TRACKED=[['Self evaluation','SELF EVALUATION DATE',2],['Inspector proficiency','INSPECTOR PROFICIENCY DATE DD/MM/YY',1],['Competency 19910','COMPETENCY DATE FOR ID 19910',null],['Competency 29582','COMPETENCY DATE FOR ID 29582',null]];
             function dueEvents(){const events=[];for(const name of activeSheets()){const sheet=db[name];sheet.rows.forEach((r,i)=>{for(const [label,col,y] of TRACKED){const j=idx(sheet,col);if(j<0||!r[j])continue;const due=plus(r[j],y??years),days=diff(due);if(days!==null&&days<=alertDays)events.push({name,i,r,sheet,label,days,due:due.toISOString().slice(0,10)})}})}return events.sort((a,b)=>a.days-b.days)}
-            function renderDue(){let all=dueEvents(),q=(mineFilters.dueSearch||'').toLowerCase();if(q)all=all.filter(o=>[o.name,o.label,o.due,...o.r].join(' ').toLowerCase().includes(q));const shown=all.slice(page*50,(page+1)*50);$('view').innerHTML=`<div class="metrics">${m('Due / expired',all.length)}${m('Overdue',all.filter(o=>o.days<0).length)}${m('Threshold (days)',alertDays)}</div><div class="tools"><input class="field" id="dueSearch" placeholder="Search due records" value="${esc(mineFilters.dueSearch||'')}"><button class="btn secondary" id="enableNotify">Enable browser notifications</button></div><div class="card"><div class="head">${view==='alerts'?'Expiry Alerts':'Expiry Follow-ups'} · ${all.length} date events</div><div class="scroll"><table><thead><tr><th>Sheet</th><th>ATA / CMM</th><th>Part number</th><th>Date type</th><th>Expiry</th><th>Remaining</th><th>Action</th></tr></thead><tbody>${shown.map(o=>`<tr><td>${esc(o.name)}</td><td>${esc(o.r[o.sheet.ataCol])}</td><td>${esc(o.r[o.sheet.partCol])}</td><td>${esc(o.label)}</td><td>${esc(o.due)}</td><td style="color:${o.days<0?'#fb7185':'#fbbf24'}">${o.days<0?Math.abs(o.days)+' days overdue':o.days+' days left'}</td><td><button class="btn secondary" data-due="${esc(o.name)}:${o.i}">View</button></td></tr>`).join('')||'<tr><td colspan="7">No dates within threshold</td></tr>'}</tbody></table></div><div class="pager"><button class="btn secondary" id="duePrev" ${page===0?'disabled':''}>Previous</button> ${all.length?page*50+1:0}–${Math.min(all.length,(page+1)*50)} of ${all.length} <button class="btn secondary" id="dueNext" ${(page+1)*50>=all.length?'disabled':''}>Next</button></div></div>`;$('dueSearch').oninput=e=>{mineFilters.dueSearch=e.target.value;page=0;render();$('dueSearch').focus()};$('duePrev').onclick=()=>{page--;render()};$('dueNext').onclick=()=>{page++;render()};document.querySelectorAll('[data-due]').forEach(b=>b.onclick=()=>{const [n,i]=b.dataset.due.split(':');view=n;page=Math.floor(+i/35);render()});$('enableNotify').onclick=async()=>{if(!('Notification'in window))return alert('Browser notifications unavailable');const permission=await Notification.requestPermission();if(permission==='granted')popupDue(true)}}
+            function renderDue(){let all=dueEvents(),q=(mineFilters.dueSearch||'').toLowerCase();if(q)all=all.filter(o=>[o.name,o.label,o.due,...o.r].join(' ').toLowerCase().includes(q));const shown=all.slice(page*50,(page+1)*50);$('view').innerHTML=`<div class="metrics">${m('Due / expired',all.length)}${m('Overdue',all.filter(o=>o.days<0).length)}${m('Threshold (days)',alertDays)}</div><div class="tools"><input class="field" id="dueSearch" placeholder="Search due records" value="${esc(mineFilters.dueSearch||'')}"><button class="btn secondary" id="enableNotify">Enable browser notifications</button></div><div class="card"><div class="head">${view==='alerts'?'Expiry Alerts':'Expiry Follow-ups'} · ${all.length} date events</div><div class="scroll"><table><thead><tr><th>Sheet</th><th>ATA / CMM</th><th>Part number</th><th>Date type</th><th>Expiry</th><th>Remaining</th><th>Action</th></tr></thead><tbody>${shown.map(o=>`<tr><td>${esc(sheetLabel(o.name))}</td><td>${esc(o.r[o.sheet.ataCol])}</td><td>${esc(o.r[o.sheet.partCol])}</td><td>${esc(o.label)}</td><td>${esc(o.due)}</td><td style="color:${o.days<0?'#fb7185':'#fbbf24'}">${o.days<0?Math.abs(o.days)+' days overdue':o.days+' days left'}</td><td><button class="btn secondary" data-due="${esc(o.name)}:${o.i}">View</button></td></tr>`).join('')||'<tr><td colspan="7">No dates within threshold</td></tr>'}</tbody></table></div><div class="pager"><button class="btn secondary" id="duePrev" ${page===0?'disabled':''}>Previous</button> ${all.length?page*50+1:0}–${Math.min(all.length,(page+1)*50)} of ${all.length} <button class="btn secondary" id="dueNext" ${(page+1)*50>=all.length?'disabled':''}>Next</button></div></div>`;$('dueSearch').oninput=e=>{mineFilters.dueSearch=e.target.value;page=0;render();$('dueSearch').focus()};$('duePrev').onclick=()=>{page--;render()};$('dueNext').onclick=()=>{page++;render()};document.querySelectorAll('[data-due]').forEach(b=>b.onclick=()=>{const [n,i]=b.dataset.due.split(':');view=n;page=Math.floor(+i/35);render()});$('enableNotify').onclick=async()=>{if(!('Notification'in window))return alert('Browser notifications unavailable');const permission=await Notification.requestPermission();if(permission==='granted')popupDue(true)}}
             let lastNotice='';function popupDue(force=false){if(!db.FAA)return;const all=dueEvents();if(!all.length)return;const overdue=all.filter(x=>x.days<0).length,key=new Date().toDateString()+'|'+all.length+'|'+overdue;if(!force&&key===lastNotice)return;lastNotice=key;document.getElementById('expiryToast')?.remove();const box=document.createElement('div');box.id='expiryToast';box.style.cssText='position:fixed;bottom:18px;right:18px;z-index:99;background:#172d4c;color:white;border:1px solid #60a5fa;border-radius:10px;padding:17px;max-width:360px;box-shadow:0 8px 25px #0008';box.innerHTML=`<strong>Expiry notification</strong><p>${all.length} dates are due within ${alertDays} days or expired; ${overdue} overdue.</p><button class="btn" id="seeDue">Review</button> <button class="btn secondary" id="closeDue">Dismiss</button>`;document.body.appendChild(box);$('seeDue').onclick=()=>{box.remove();view='alerts';page=0;render()};$('closeDue').onclick=()=>box.remove();if('Notification'in window&&Notification.permission==='granted'&&document.visibilityState==='visible')new Notification('Folder Controller',{body:`${all.length} due/expired events, ${overdue} overdue`})}
             const approvalCollection=()=>collection(firestore,'folderController_statusApprovals');
             async function refreshApprovals(){if(me?.role!=='admin'){approvalItems=[];return}try{const snapshot=await getDocs(approvalCollection());approvalItems=snapshot.docs.map(d=>({id:d.id,...d.data()}));approvalError=''}catch(e){approvalItems=[];approvalError='Unable to load approval requests: '+e.message;throw e}}
             async function refreshMyRequests(){if(!me)return;try{const q=query(approvalCollection(),where('employeeId','==',String(me.employeeId)));const result=await getDocs(q);myRequests=result.docs.map(d=>({id:d.id,...d.data()}));myRequestsError=''}catch(e){myRequests=[];myRequestsError=e.message}}
             function proposalFor(name,i,field){const sh=db[name],key=matchOf(sh.rows[i],sh);return myRequests.filter(x=>x.sheet===name&&x.matchKey===key&&x.field===field).sort((a,b)=>String(b.submittedAt||'').localeCompare(String(a.submittedAt||'')))[0]}
             function approvalAta(x){if(x.ataReference)return x.ataReference;const sh=db[x.sheet],r=sh?.rows?.[x.rowIndex];return r&&matchOf(r,sh)===x.matchKey?String(r[sh.ataCol]):x.matchKey}
-            function notifyDecisions(){if(!me||!myRequests.length)return;const key='fcSeenDecisions_'+me.employeeId;let seen=[];try{seen=JSON.parse(localStorage.getItem(key)||'[]')}catch(e){}const fresh=myRequests.filter(x=>['approved','rejected'].includes(x.state)&&!seen.includes(x.id));if(!fresh.length)return;const messages=fresh.map(x=>`ATA NO. ${approvalAta(x)} ${x.field} ${x.state.toUpperCase()}${x.reviewComment?' — '+x.reviewComment:''}`);document.getElementById('decisionToast')?.remove();const box=document.createElement('div');box.id='decisionToast';box.style.cssText='position:fixed;bottom:20px;right:20px;z-index:100;background:#17345c;color:white;border:1px solid #60a5fa;border-radius:12px;padding:18px;max-width:min(500px,90vw)';box.innerHTML=`<strong>🔔 Status request decision</strong>${messages.slice(0,4).map(m=>`<p>${esc(m)}</p>`).join('')}<button class="btn">OK</button>`;document.body.appendChild(box);box.querySelector('button').onclick=()=>box.remove();try{localStorage.setItem(key,JSON.stringify([...seen,...fresh.map(x=>x.id)].slice(-500)))}catch(e){}if('Notification'in window&&Notification.permission==='granted')new Notification('Folder Controller status decision',{body:messages.slice(0,3).join(' | ')})}
+            function notifyDecisions(){if(!me||!myRequests.length)return;const key='fcSeenDecisions_'+me.employeeId;let seen=[];try{seen=JSON.parse(localStorage.getItem(key)||'[]')}catch(e){}const fresh=myRequests.filter(x=>['approved','rejected'].includes(x.state)&&!seen.includes(x.id));if(!fresh.length)return;const messages=fresh.map(x=>`ATA NO. ${approvalAta(x)} ${x.field} ${x.state.toUpperCase()}${x.state==='approved'&&x.finalValue&&x.finalValue!==x.proposedValue?' — Admin changed status to '+x.finalValue:''}${x.reviewComment?' — '+x.reviewComment:''}`);document.getElementById('decisionToast')?.remove();const box=document.createElement('div');box.id='decisionToast';box.style.cssText='position:fixed;bottom:20px;right:20px;z-index:100;background:#17345c;color:white;border:1px solid #60a5fa;border-radius:12px;padding:18px;max-width:min(500px,90vw)';box.innerHTML=`<strong>🔔 Status request decision</strong>${messages.slice(0,4).map(m=>`<p>${esc(m)}</p>`).join('')}<button class="btn">OK</button>`;document.body.appendChild(box);box.querySelector('button').onclick=()=>box.remove();try{localStorage.setItem(key,JSON.stringify([...seen,...fresh.map(x=>x.id)].slice(-500)))}catch(e){}if('Notification'in window&&Notification.permission==='granted')new Notification('Folder Controller status decision',{body:messages.slice(0,3).join(' | ')})}
             function pendingCount(){return approvalItems.filter(x=>x.state==='pending').length}
-            async function proposeStatus(name,i,field,value){if(!['viewer','editor','admin'].includes(me.role))throw Error('Account not permitted to submit status proposals');const sheet=db[name],row=sheet.rows[i];if(!getAssigned(row,sheet).includes(String(me.employeeId)))throw Error('This row is not assigned to your Employee ID');if(!['STATUS 1','STATUS 2'].includes(field))throw Error('Invalid status field');const key=matchOf(row,sheet);if(!key)throw Error('Missing ATA/part match key');await setDoc(doc(approvalCollection()),{sheet:name,rowIndex:i,matchKey:key,ataReference:String(row[sheet.ataCol]||''),field,proposedValue:value,previousValue:row[idx(sheet,field)]??'',employeeId:String(me.employeeId),submittedAt:new Date().toISOString(),state:'pending'});await refreshMyRequests();alert('Submitted for administrator approval. Dashboard remains unchanged.');render();}
-            async function reviewProposal(item,approve,comment){if(me.role!=='admin')throw Error('Admin only');if(item.state!=='pending')throw Error('Already reviewed');const ref=doc(approvalCollection(),item.id);if(approve){const sheetRefObj=sheetRef(item.sheet),snap=await getDoc(sheetRefObj);if(!snap.exists())throw Error('Sheet missing');const sh=unpackSheet(snap.data());const row=sh.rows[item.rowIndex];if(!row||matchOf(row,sh)!==item.matchKey)throw Error('Row moved or changed. Review manually');const j=idx(sh,item.field);if(j<0)throw Error('Status column missing');if(String(row[j]??'')!==String(item.previousValue??''))throw Error('Status changed since submission; reject and request resubmission');row[j]=item.proposedValue;await saveWhole(item.sheet,sh)}await setDoc(ref,{state:approve?'approved':'rejected',reviewComment:comment,reviewedBy:String(me.employeeId),reviewedAt:new Date().toISOString()},{merge:true});await load();view='approvals';render()}
-            function renderApprovals(){if(me.role!=='admin')return;$('view').innerHTML='<div class="note">Loading approvals...</div>';const pending=approvalItems.filter(x=>x.state==='pending');$('view').innerHTML=`<div class="card"><div class="head">Pending Status Approvals · ${pending.length} <button class="btn secondary" id="refreshApproval">Refresh</button></div>${approvalError?`<div class="note">${esc(approvalError)}</div>`:''}<div class="scroll"><table><thead><tr><th>Sheet</th><th>Match key</th><th>Employee ID</th><th>Field</th><th>Previous</th><th>Requested</th><th>Review reason</th><th>Action</th></tr></thead><tbody>${pending.map(x=>`<tr><td>${esc(x.sheet)}</td><td>${esc(x.matchKey)}</td><td>${esc(x.employeeId)}</td><td>${esc(x.field)}</td><td>${esc(x.previousValue)}</td><td>${esc(x.proposedValue)}</td><td><textarea class="field reviewReason" data-id="${esc(x.id)}" rows="2" placeholder="Reason required"></textarea></td><td><button class="btn" data-approve="${esc(x.id)}">Approve</button> <button class="btn red" data-reject="${esc(x.id)}">Reject</button></td></tr>`).join('')||'<tr><td colspan="7">No pending approvals</td></tr>'}</tbody></table></div></div>`;$('refreshApproval').onclick=async()=>{await refreshApprovals().catch(e=>approvalError=e.message);renderApprovals()};document.querySelectorAll('[data-approve]').forEach(b=>b.onclick=()=>{const x=approvalItems.find(x=>x.id===b.dataset.approve);const reason=[...document.querySelectorAll('.reviewReason')].find(t=>t.dataset.id===x.id)?.value.trim();if(!reason)return alert('Enter approval reason');if(confirm('Approve this status update?'))reviewProposal(x,true,reason).catch(e=>alert(e.message))});document.querySelectorAll('[data-reject]').forEach(b=>b.onclick=()=>{const x=approvalItems.find(x=>x.id===b.dataset.reject);const reason=[...document.querySelectorAll('.reviewReason')].find(t=>t.dataset.id===x.id)?.value.trim();if(!reason)return alert('Enter rejection reason');if(confirm('Reject this status update?'))reviewProposal(x,false,reason).catch(e=>alert(e.message))})}
+            async function proposeStatus(name,i,field,value){if(!['viewer','editor','admin'].includes(me.role))throw Error('Account not permitted to submit status proposals');const sheet=db[name],row=sheet.rows[i];if(!getAssigned(row,sheet).includes(String(me.employeeId)))throw Error('This row is not assigned to your Employee ID');if(!['STATUS 1','STATUS 2'].includes(field))throw Error('Invalid status field');const key=matchOf(row,sheet);if(!key)throw Error('Missing ATA/part match key');await withLoading('Submitting status request...',async()=>{await setDoc(doc(approvalCollection()),{sheet:name,rowIndex:i,matchKey:key,ataReference:String(row[sheet.ataCol]||''),field,proposedValue:value,previousValue:row[idx(sheet,field)]??'',employeeId:String(me.employeeId),submittedAt:new Date().toISOString(),state:'pending'});await refreshMyRequests()});alert('Submitted for administrator approval. Dashboard remains unchanged.');render();}
+            async function reviewProposal(item,approve,comment,finalValue){
+              if(me.role!=='admin')throw Error('Admin only');
+              if(item.state!=='pending')throw Error('Request already reviewed');
+              const reason=String(comment||'').trim(),effective=String(finalValue??'').trim();
+              if(!reason||reason.length>1000)throw Error('Enter a review reason (1–1000 characters)');
+              if(approve&&!effective)throw Error('Enter the final approved status');
+              const proposalRef=doc(approvalCollection(),item.id);
+              // One Firestore transaction commits all matching sheet changes and the decision together.
+              // Pending/rejected requests never change official STATUS values.
+              await withLoading(approve?'Approving status update...':'Rejecting status update...',async()=>{await runTransaction(firestore,async tx=>{
+                const approvalSnap=await tx.get(proposalRef);
+                if(!approvalSnap.exists()||approvalSnap.data().state!=='pending')throw Error('Request is no longer pending');
+                const current=approvalSnap.data();
+                if(current.matchKey!==item.matchKey||current.field!==item.field)throw Error('Request changed; refresh');
+                const targets=[];
+                if(approve){
+                  for(const name of ['FILL SHEET','FAA','ECAA','EASA','GACA']){
+                    const ref=sheetRef(name),snap=await tx.get(ref);
+                    if(!snap.exists())continue;
+                    const sh=unpackSheet(snap.data()),j=idx(sh,current.field);
+                    if(j<0)continue;
+                    const matches=sh.rows.map((r,i)=>({r,i})).filter(x=>matchOf(x.r,sh)===current.matchKey);
+                    if(matches.length>1)throw Error(`Ambiguous MATCH KEY in ${name}: ${matches.length} rows. Resolve duplicates first.`);
+                    if(matches.length===1){
+                      const target=matches[0];
+                      // For the source record, reject stale proposals rather than overwrite newer edits.
+                      if(name===current.sheet&&String(target.r[j]??'')!==String(current.previousValue??''))throw Error('Original status changed after submission. Reject and request a new proposal.');
+                      target.r[j]=effective;
+                      targets.push({ref,sh});
+                    }
+                  }
+                  if(!targets.some(t=>t.ref.id===current.sheet))throw Error('Original requested record no longer matches its MATCH KEY');
+                }
+                for(const target of targets)tx.set(target.ref,packSheet(target.sh));
+                tx.update(proposalRef,{state:approve?'approved':'rejected',reviewComment:reason,finalValue:approve?effective:null,reviewedBy:String(me.employeeId),reviewedAt:new Date().toISOString()});
+              });
+              await load();view='approvals';render()});
+            }
+            function renderApprovals(){if(me.role!=='admin')return;$('view').innerHTML='<div class="note">Loading approvals...</div>';const pending=approvalItems.filter(x=>x.state==='pending');$('view').innerHTML=`<div class="card"><div class="head">Pending Status Approvals · ${pending.length} <button class="btn secondary" id="refreshApproval">Refresh</button></div>${approvalError?`<div class="note">${esc(approvalError)}</div>`:''}<div class="scroll"><table><thead><tr><th>Sheet</th><th>Match key</th><th>Employee ID</th><th>Field</th><th>Previous</th><th>Requested</th><th>Final approved status (editable)</th><th>Review reason</th><th>Action</th></tr></thead><tbody>${pending.map(x=>`<tr><td>${esc(sheetLabel(x.sheet))}</td><td>${esc(x.matchKey)}</td><td>${esc(x.employeeId)}</td><td>${esc(x.field)}</td><td>${esc(x.previousValue)}</td><td>${esc(x.proposedValue)}</td><td><input class="field finalStatus" data-id="${esc(x.id)}" value="${esc(x.proposedValue)}" aria-label="Final approved status" style="min-width:150px"></td><td><textarea class="field reviewReason" data-id="${esc(x.id)}" rows="2" placeholder="Reason required"></textarea></td><td><button class="btn" data-approve="${esc(x.id)}">Approve</button> <button class="btn red" data-reject="${esc(x.id)}">Reject</button></td></tr>`).join('')||'<tr><td colspan="7">No pending approvals</td></tr>'}</tbody></table></div></div>`;$('refreshApproval').onclick=()=>withLoading('Refreshing approvals...',async()=>{await refreshApprovals().catch(e=>approvalError=e.message);renderApprovals()});document.querySelectorAll('[data-approve]').forEach(b=>b.onclick=()=>{const x=approvalItems.find(x=>x.id===b.dataset.approve);const reason=[...document.querySelectorAll('.reviewReason')].find(t=>t.dataset.id===x.id)?.value.trim();if(!reason)return alert('Enter approval reason');if(confirm('Approve this status update?'))reviewProposal(x,true,reason,[...document.querySelectorAll('.finalStatus')].find(t=>t.dataset.id===x.id)?.value).catch(e=>alert(e.message))});document.querySelectorAll('[data-reject]').forEach(b=>b.onclick=()=>{const x=approvalItems.find(x=>x.id===b.dataset.reject);const reason=[...document.querySelectorAll('.reviewReason')].find(t=>t.dataset.id===x.id)?.value.trim();if(!reason)return alert('Enter rejection reason');if(confirm('Reject this status update?'))reviewProposal(x,false,reason,'').catch(e=>alert(e.message))})}
             function renderMyStatus(){
               const mine=activeSheets().flatMap(name=>db[name].rows.map((r,i)=>({name,r,i,s:db[name]})).filter(x=>getAssigned(x.r,x.s).includes(String(me.employeeId))));
-              const cols=[['Sheet',x=>x.name],['ATA/CMM',x=>x.r[x.s.ataCol]],['Part number',x=>x.r[x.s.partCol]],['STATUS 1',x=>x.r[idx(x.s,'STATUS 1')]],['STATUS 2',x=>x.r[idx(x.s,'STATUS 2')]],['Owner',x=>x.r[idx(x.s,'OWNER')]],['Inspector ID',x=>x.r[idx(x.s,'INSPECTOR ID')]]];
+              const cols=[['Capability',x=>sheetLabel(x.name)],['ATA/CMM',x=>x.r[x.s.ataCol]],['Part number',x=>x.r[x.s.partCol]],['STATUS 1',x=>x.r[idx(x.s,'STATUS 1')]],['STATUS 2',x=>x.r[idx(x.s,'STATUS 2')]],['Owner',x=>x.r[idx(x.s,'OWNER')]],['Inspector ID',x=>x.r[idx(x.s,'INSPECTOR ID')]]];
               const filtered=mine.filter(x=>cols.every(([h,get])=>String(get(x)??'').toLowerCase().includes(String(mineFilters[h]||'').toLowerCase())));
               // Count only the signed-in employee's assigned rows, using official STATUS 1 values.
               // These counts intentionally do not include pending or rejected proposals.
@@ -823,16 +899,16 @@ html[data-theme="light"] .modalbg{background:#0b193b99}
               const statusCards=[...statusCounts.values()].sort((a,b)=>b.count-a.count||a.label.localeCompare(b.label));
               const summaryHtml=`<div class="card"><div class="head">My STATUS 1 Summary · ${mine.length} assigned rows</div><div class="body"><div class="metrics" style="grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px">${statusCards.map(x=>`<div class="metric"><small>${esc(x.label)}</small><b>${x.count}</b></div>`).join('')||'<p class="muted">No assigned records</p>'}</div><p class="muted" style="margin:10px 0 0">Official STATUS 1 values only. Pending and rejected status requests are not counted until approved.</p></div></div>`;
               const canSubmit=['viewer','editor','admin'].includes(me.role);
-              $('view').innerHTML=summaryHtml+`<div class="card"><div class="head">My Assigned Rows · ${filtered.length} of ${mine.length}</div>${myRequestsError?`<p class="note">Request history unavailable: ${esc(myRequestsError)}</p>`:''}<div class="scroll"><table><thead><tr>${cols.map(([h])=>`<th>${esc(h)}<br><input class="field mineFilter" data-key="${esc(h)}" placeholder="Filter" value="${esc(mineFilters[h]||'')}" style="width:125px"></th>`).join('')}<th>Latest request decision</th>${canSubmit?'<th>Submit status for approval</th>':''}</tr></thead><tbody>${filtered.map(x=>`<tr>${cols.map(([,get])=>`<td>${esc(get(x))}</td>`).join('')}<td>${['STATUS 1','STATUS 2'].map(f=>{const p=proposalFor(x.name,x.i,f);return p?`<div><b>${esc(f)}</b>: <span class="badge ${p.state==='approved'?'green':p.state==='rejected'?'bad':'warn'}">${esc(p.state)}</span><small> ${esc(p.proposedValue)}</small>${p.reviewComment?`<div>Reason: ${esc(p.reviewComment)}</div>`:''}</div>`:''}).join('')||'No requests'}</td>${canSubmit?`<td style="min-width:340px;white-space:nowrap"><select class="field proposedField"><option>STATUS 1</option><option>STATUS 2</option></select> <input class="field proposedValue" placeholder="New status" style="width:125px"> <button class="btn" data-propose="${esc(x.name)}:${x.i}">Submit</button></td>`:''}</tr>`).join('')||`<tr><td colspan="${cols.length+(canSubmit?1:0)}">No matching assigned records</td></tr>`}</tbody></table></div></div>`;
+              $('view').innerHTML=summaryHtml+`<div class="card"><div class="head">My Assigned Folders · ${filtered.length} of ${mine.length}</div>${myRequestsError?`<p class="note">Request history unavailable: ${esc(myRequestsError)}</p>`:''}<div class="scroll"><table><thead><tr>${cols.map(([h])=>`<th>${esc(h)}<br><input class="field mineFilter" data-key="${esc(h)}" placeholder="Filter" value="${esc(mineFilters[h]||'')}" style="width:125px"></th>`).join('')}<th>Latest request decision</th>${canSubmit?'<th>Submit status for approval</th>':''}</tr></thead><tbody>${filtered.map(x=>`<tr>${cols.map(([,get])=>`<td>${esc(get(x))}</td>`).join('')}<td>${['STATUS 1','STATUS 2'].map(f=>{const p=proposalFor(x.name,x.i,f);return p?`<div><b>${esc(f)}</b>: <span class="badge ${p.state==='approved'?'green':p.state==='rejected'?'bad':'warn'}">${esc(p.state)}</span><small> ${esc(p.proposedValue)}</small>${p.state==='approved'&&p.finalValue&&p.finalValue!==p.proposedValue?`<div>Admin changed to: <b>${esc(p.finalValue)}</b></div>`:''}${p.reviewComment?`<div>Reason: ${esc(p.reviewComment)}</div>`:''}</div>`:''}).join('')||'No requests'}</td>${canSubmit?`<td style="min-width:340px;white-space:nowrap"><select class="field proposedField"><option>STATUS 1</option><option>STATUS 2</option></select> <input class="field proposedValue" placeholder="New status" style="width:125px"> <button class="btn" data-propose="${esc(x.name)}:${x.i}">Submit</button></td>`:''}</tr>`).join('')||`<tr><td colspan="${cols.length+(canSubmit?1:0)}">No matching assigned records</td></tr>`}</tbody></table></div></div>`;
               document.querySelectorAll('.mineFilter').forEach(input=>input.oninput=()=>{const key=input.dataset.key,pos=input.selectionStart;mineFilters[key]=input.value;render();const target=[...document.querySelectorAll('.mineFilter')].find(x=>x.dataset.key===key);if(target){target.focus();target.setSelectionRange(pos,pos)}});
               document.querySelectorAll('[data-propose]').forEach(b=>b.onclick=()=>{const td=b.closest('td'),[name,i]=b.dataset.propose.split(':'),field=td.querySelector('.proposedField').value,value=td.querySelector('.proposedValue').value.trim();if(!value)return alert('Enter a new status');proposeStatus(name,+i,field,value).catch(e=>alert(e.message==='Missing or insufficient permissions.'?'Firebase has denied approval submission. Apply the Folder Controller approval rules and test permissions.':e.message))});
             }
             function statusBars(name){const sh=db[name];if(!sh)return '';return ['STATUS 1','STATUS 2'].map(field=>{const j=idx(sh,field);if(j<0)return '';const counts={};for(const r of sh.rows){const v=String(r[j]??'').trim()||'(Blank)';counts[v]=(counts[v]||0)+1}return `<h3>${esc(field)}</h3>`+Object.entries(counts).sort((a,b)=>b[1]-a[1]).map(([label,n])=>bar(label,n,sh.rows.length)).join('')}).join('')}
-            function newSettings(){if(me.role!=='admin')return;$('view').innerHTML=`<div class="grid"><div class="card"><div class="head">Dashboard sheets</div><div class="body">${activeSheets().map(n=>`<label style="display:block;margin:8px"><input type="checkbox" class="dashCheck" value="${esc(n)}" ${dashboardSheets.includes(n)?'checked':''}> ${esc(n)}</label>`).join('')}<button class="btn" id="dashSave">Save dashboard</button></div></div><div class="card"><div class="head">Expiry settings</div><div class="body"><label>Alert days <input class="field" id="alertDaysInput" type="number" min="0" max="3650" value="${alertDays}"></label><button class="btn" id="alertSave">Save</button></div></div><div class="card"><div class="head">Competency validity</div><div class="body"><input class="field" id="yearsInput" type="number" min="1" max="20" value="${years}"><button class="btn" id="yearsSave">Save</button></div></div><div class="card"><div class="head">Tracking columns</div><div class="body"><button class="btn" id="migrate">Add missing columns to all sheets</button></div></div><div class="card"><div class="head">Column Manager</div><div class="body"><select class="field" id="colSheet">${activeSheets().map(n=>`<option>${esc(n)}</option>`).join('')}</select><select class="field" id="colChoice"></select><input class="field" id="colName" placeholder="Column name"><div class="tools"><button class="btn" id="colAdd">Add</button><button class="btn secondary" id="colRename">Rename</button><button class="btn red" id="colRemove">Remove</button></div></div></div><div class="card"><div class="head">Roles & Permissions · Visible pages</div><div class="body">${['viewer','editor'].map(role=>`<fieldset><legend>${role}</legend>${['dashboard','alerts','followups','mine','FAA','ECAA','EASA','GACA','FILL SHEET'].map(page=>`<label style="display:inline-block;margin:8px"><input class="roleCheck" data-role="${role}" value="${esc(page)}" type="checkbox" ${(roleVisibility[role]||[]).includes(page)?'checked':''}>${esc(page)}</label>`).join('')}</fieldset>`).join('')}<button class="btn" id="rolesSave">Save permissions</button></div></div></div>`;$('dashSave').onclick=async()=>{const chosen=[...document.querySelectorAll('.dashCheck:checked')].map(x=>x.value);if(!chosen.length)return alert('Select a sheet');await setDoc(doc(firestore,'folderController_settings','dashboard'),{sheets:chosen});dashboardSheets=chosen;alert('Saved')};$('alertSave').onclick=async()=>{const n=+$('alertDaysInput').value;if(!Number.isInteger(n)||n<0||n>3650)return alert('Invalid days');await setDoc(doc(firestore,'folderController_settings','alerts'),{days:n});alertDays=n;alert('Saved')};$('yearsSave').onclick=async()=>{try{await api('settings',{years:+$('yearsInput').value});await load()}catch(e){alert(e.message)}};$('migrate').onclick=()=>migrateColumns().catch(e=>alert(e.message));const populate=()=>{$('colChoice').innerHTML=db[$('colSheet').value].headers.map((h,i)=>`<option value="${i}">${esc(h)}</option>`).join('')};$('colSheet').onchange=populate;populate();async function columnAction(action){const sh=db[$('colSheet').value],i=+$('colChoice').value,n=$('colName').value.trim();if(action!=='remove'&&!n)return alert('Enter column name');if(action==='add'){if(idx(sh,n)>=0)return alert('Already exists');sh.headers.push(n);sh.rows.forEach(r=>r.push(''))}else{if(i===sh.ataCol||i===sh.partCol||COUNT_FIELD(sh.headers[i]))return alert('Protected column');if(!confirm(`${action} ${sh.headers[i]}?`))return;if(action==='rename'){if(idx(sh,n)>=0)return alert('Already exists');sh.headers[i]=n}else{sh.headers.splice(i,1);sh.rows.forEach(r=>r.splice(i,1));if(sh.ataCol>i)sh.ataCol--;if(sh.partCol>i)sh.partCol--}}await saveWhole($('colSheet').value,sh);await load();view='settings';render()}$('colAdd').onclick=()=>columnAction('add').catch(e=>alert(e.message));$('colRename').onclick=()=>columnAction('rename').catch(e=>alert(e.message));$('colRemove').onclick=()=>columnAction('remove').catch(e=>alert(e.message));$('rolesSave').onclick=async()=>{const roles={};for(const role of ['viewer','editor'])roles[role]=[...document.querySelectorAll(`.roleCheck[data-role="${role}"]:checked`)].map(x=>x.value);await setDoc(doc(firestore,'folderController_settings','roleVisibility'),{roles});roleVisibility=roles;alert('Saved')};}
+            function newSettings(){if(me.role!=='admin')return;$('view').innerHTML=`<div class="grid"><div class="card"><div class="head">Dashboard sheets</div><div class="body">${activeSheets().map(n=>`<label style="display:block;margin:8px"><input type="checkbox" class="dashCheck" value="${esc(n)}" ${dashboardSheets.includes(n)?'checked':''}> ${esc(sheetLabel(n))}</label>`).join('')}<button class="btn" id="dashSave">Save dashboard</button></div></div><div class="card"><div class="head">Expiry settings</div><div class="body"><label>Alert days <input class="field" id="alertDaysInput" type="number" min="0" max="3650" value="${alertDays}"></label><button class="btn" id="alertSave">Save</button></div></div><div class="card"><div class="head">Competency validity</div><div class="body"><input class="field" id="yearsInput" type="number" min="1" max="20" value="${years}"><button class="btn" id="yearsSave">Save</button></div></div><div class="card"><div class="head">Tracking columns</div><div class="body"><button class="btn" id="migrate">Add missing columns to all sheets</button></div></div><div class="card"><div class="head">Column Manager</div><div class="body"><select class="field" id="colSheet">${activeSheets().map(n=>`<option value="${esc(n)}">${esc(sheetLabel(n))}</option>`).join('')}</select><select class="field" id="colChoice"></select><input class="field" id="colName" placeholder="Column name"><div class="tools"><button class="btn" id="colAdd">Add</button><button class="btn secondary" id="colRename">Rename</button><button class="btn red" id="colRemove">Remove</button></div></div></div><div class="card"><div class="head">Roles & Permissions · Visible pages</div><div class="body">${['viewer','editor'].map(role=>`<fieldset><legend>${role}</legend>${['dashboard','alerts','followups','mine','FAA','ECAA','EASA','GACA','FILL SHEET'].map(page=>`<label style="display:inline-block;margin:8px"><input class="roleCheck" data-role="${role}" value="${esc(page)}" type="checkbox" ${(roleVisibility[role]||[]).includes(page)?'checked':''}>${esc(viewTitle(page))}</label>`).join('')}</fieldset>`).join('')}<button class="btn" id="rolesSave">Save permissions</button></div></div></div>`;$('dashSave').onclick=async()=>{const chosen=[...document.querySelectorAll('.dashCheck:checked')].map(x=>x.value);if(!chosen.length)return alert('Select a capability');await withLoading('Saving dashboard settings...',async()=>{await setDoc(doc(firestore,'folderController_settings','dashboard'),{sheets:chosen});dashboardSheets=chosen});alert('Saved')};$('alertSave').onclick=async()=>{const n=+$('alertDaysInput').value;if(!Number.isInteger(n)||n<0||n>3650)return alert('Invalid days');await withLoading('Saving expiry settings...',async()=>{await setDoc(doc(firestore,'folderController_settings','alerts'),{days:n});alertDays=n});alert('Saved')};$('yearsSave').onclick=()=>withLoading('Saving validity years...',async()=>{try{await api('settings',{years:+$('yearsInput').value});await load()}catch(e){alert(e.message)}});$('migrate').onclick=()=>migrateColumns().catch(e=>alert(e.message));const populate=()=>{$('colChoice').innerHTML=db[$('colSheet').value].headers.map((h,i)=>`<option value="${i}">${esc(h)}</option>`).join('')};$('colSheet').onchange=populate;populate();async function columnAction(action){const sh=db[$('colSheet').value],i=+$('colChoice').value,n=$('colName').value.trim();if(action!=='remove'&&!n)return alert('Enter column name');if(action==='add'){if(idx(sh,n)>=0)return alert('Already exists');sh.headers.push(n);sh.rows.forEach(r=>r.push(''))}else{if(i===sh.ataCol||i===sh.partCol||COUNT_FIELD(sh.headers[i]))return alert('Protected column');if(!confirm(`${action} ${sh.headers[i]}?`))return;if(action==='rename'){if(idx(sh,n)>=0)return alert('Already exists');sh.headers[i]=n}else{sh.headers.splice(i,1);sh.rows.forEach(r=>r.splice(i,1));if(sh.ataCol>i)sh.ataCol--;if(sh.partCol>i)sh.partCol--}}await withLoading('Updating columns...',async()=>{await saveWhole($('colSheet').value,sh);await load();view='settings';render()})}$('colAdd').onclick=()=>columnAction('add').catch(e=>alert(e.message));$('colRename').onclick=()=>columnAction('rename').catch(e=>alert(e.message));$('colRemove').onclick=()=>columnAction('remove').catch(e=>alert(e.message));$('rolesSave').onclick=()=>withLoading('Saving permissions...',async()=>{const roles={};for(const role of ['viewer','editor'])roles[role]=[...document.querySelectorAll(`.roleCheck[data-role="${role}"]:checked`)].map(x=>x.value);await setDoc(doc(firestore,'folderController_settings','roleVisibility'),{roles});roleVisibility=roles;alert('Saved')});}
             function render() {if(me&&me.role!=='admin'&&view!=='password'&&!(roleVisibility[me.role]||[]).includes(view))view='mine';
                 if (!db[view] && !['dashboard', 'alerts', 'followups', 'settings', 'users', 'password', 'mine', 'approvals'].includes(view))
                     view = 'dashboard';
-                $('title').textContent = view;
+                $('title').textContent = viewTitle(view);
                 document.querySelectorAll('.nav').forEach(b => b.classList.toggle('active', b.dataset.view === view));
                 if (view === 'password') {
                     passwordView();
@@ -847,7 +923,7 @@ html[data-theme="light"] .modalbg{background:#0b193b99}
                     return
                 }
                 if(view==='alerts'||view==='followups'){renderDue();return}
-                if(view==='dashboard'){$('view').innerHTML=`<div class="metrics">${dashboardSheets.filter(n=>db[n]).map(n=>m(n+' rows',db[n].rows.length)).join('')}</div><div class="grid">${dashboardSheets.filter(n=>db[n]).map(n=>`<div class="card"><div class="head">${esc(n)} · Status 1 and Status 2</div><div class="body">${statusBars(n)}</div></div>`).join('')}</div>`;return}
+                if(view==='dashboard'){$('view').innerHTML=`<div class="metrics">${dashboardSheets.filter(n=>db[n]).map(n=>m(sheetLabel(n)+' rows',db[n].rows.length)).join('')}</div><div class="grid">${dashboardSheets.filter(n=>db[n]).map(n=>`<div class="card"><div class="head">${esc(sheetLabel(n))} · Status 1 and Status 2</div><div class="body">${statusBars(n)}</div></div>`).join('')}</div>`;return}
                 if(view==='approvals'){renderApprovals();return}
                 if(view==='mine'){renderMyStatus();return}
                 if(false){
@@ -877,7 +953,7 @@ html[data-theme="light"] .modalbg{background:#0b193b99}
                 rows = rows.filter(o => Object.entries(filters).every( ([i,v]) => String(o.r[i] ?? '').toLowerCase().includes(v.toLowerCase())));
                 if(ataFilter)rows=rows.filter(o=>ataOf(o.r,s)===ataFilter);
                 const shown = rows.slice(page * 35, (page + 1) * 35);
-                $('view').innerHTML = `<div class="tools"><input class="field" id="search" placeholder="Search all columns" value="${esc(search)}"><select class="field" id="ataFilter"><option value="">All ATA / CMM references</option>${uniqueAta(name).map(a=>`<option value="${esc(a)}" ${ataFilter===a?'selected':''}>${esc(a)}</option>`).join('')}</select>${me.role === 'admin' ? '<button class="btn" id="add">+ Add row</button>' : ''}</div><div class="card"><div class="head">${esc(name)} · ${rows.length} records</div><div class="scroll"><table><thead><tr>${s.headers.map( (h, i) => `<th>${esc(h)}<br><input class="field colfilter" data-i="${i}" placeholder="Filter" value="${esc(filters[i] || '')}"></th>`).join('')}<th>Select</th><th>Action</th></tr></thead><tbody>${shown.map(o => `<tr>${s.headers.map( (h, i) => `<td>${esc(o.r[i])}</td>`).join('')}<td><input type="checkbox" class="rowSelect" ${me.role!=='admin'?'disabled':''} data-row="${o.i}" ${selectedRows.has(o.i)?'checked':''}></td><td>${me.role === 'admin' ? `<button class="btn secondary" data-edit="${o.i}">Edit</button>` : ''}</td></tr>`).join('') || '<tr><td>No matching records</td></tr>'}</tbody></table></div><div class="pager">${rows.length ? page * 35 + 1 : 0}–${Math.min(rows.length, (page + 1) * 35)} of ${rows.length} <button class="btn secondary" id="prev" ${page === 0 ? 'disabled' : ''}>‹</button><button class="btn secondary" id="next" ${(page + 1) * 35 >= rows.length ? 'disabled' : ''}>›</button></div></div>`;
+                $('view').innerHTML = `<div class="tools"><input class="field" id="search" placeholder="Search all columns" value="${esc(search)}"><select class="field" id="ataFilter"><option value="">All ATA / CMM references</option>${uniqueAta(name).map(a=>`<option value="${esc(a)}" ${ataFilter===a?'selected':''}>${esc(a)}</option>`).join('')}</select>${me.role === 'admin' ? '<button class="btn" id="add">+ Add row</button>' : ''}</div><div class="card"><div class="head">${esc(sheetLabel(name))} · ${rows.length} records</div><div class="scroll"><table><thead><tr>${s.headers.map( (h, i) => `<th>${esc(h)}<br><input class="field colfilter" data-i="${i}" placeholder="Filter" value="${esc(filters[i] || '')}"></th>`).join('')}<th>Select</th><th>Action</th></tr></thead><tbody>${shown.map(o => `<tr>${s.headers.map( (h, i) => `<td>${esc(o.r[i])}</td>`).join('')}<td><input type="checkbox" class="rowSelect" ${me.role!=='admin'?'disabled':''} data-row="${o.i}" ${selectedRows.has(o.i)?'checked':''}></td><td>${me.role === 'admin' ? `<button class="btn secondary" data-edit="${o.i}">Edit</button>` : ''}</td></tr>`).join('') || '<tr><td>No matching records</td></tr>'}</tbody></table></div><div class="pager">${rows.length ? page * 35 + 1 : 0}–${Math.min(rows.length, (page + 1) * 35)} of ${rows.length} <button class="btn secondary" id="prev" ${page === 0 ? 'disabled' : ''}>‹</button><button class="btn secondary" id="next" ${(page + 1) * 35 >= rows.length ? 'disabled' : ''}>›</button></div></div>`;
                 if(me.role==='admin'){
                  const barBox=document.createElement('div');barBox.className='card';barBox.innerHTML=`<div class="head">Bulk Actions & Assignments · ${selectedRows.size} selected</div><div class="body"><div class="tools"><button class="btn secondary" id="selectVisible">Select visible rows</button><button class="btn secondary" id="clearSelected">Clear selection</button><select class="field" id="bulkColumn">${s.headers.filter(h=>!COUNT_FIELD(h)).map(h=>`<option>${esc(h)}</option>`).join('')}</select><select class="field" id="bulkMode"><option value="append">Append text</option><option value="prepend">Prepend text</option><option value="replace">Replace field</option><option value="remove">Remove matching text</option><option value="clear">Clear field</option></select><input class="field" id="bulkText" placeholder="Text"><button class="btn" id="applyBulk">Apply to selected</button></div><div class="tools"><select class="field" id="assignId"><option value="">Assign selected rows to employee...</option>${userDirectory.map(u=>`<option value="${esc(u.employeeId)}">${esc(u.employeeId)} · ${esc(u.name)}</option>`).join('')}</select><input class="field" id="manualAssignId" inputmode="numeric" placeholder="Employee ID if not listed"><button class="btn" id="assignRows">Assign selected</button></div></div>`;$('view').prepend(barBox);
                  document.querySelectorAll('.rowSelect').forEach(x=>x.onchange=()=>{if(x.checked)selectedRows.add(+x.dataset.row);else selectedRows.delete(+x.dataset.row)});
@@ -918,14 +994,14 @@ html[data-theme="light"] .modalbg{background:#0b193b99}
                 if ($('add'))
                     $('add').onclick = () => open(name, -1)
             }
-            function open(name, i) {if(me.role!=='admin')return alert('Only administrators can edit sheet records. Use My Assigned Rows to submit status changes.');
+            function open(name, i) {if(me.role!=='admin')return alert('Only administrators can edit sheet records. Use My Assigned Folders to submit status changes.');
                 edit = {
                     name,
                     i
                 };
                 const s = db[name]
                   , r = i < 0 ? [] : s.rows[i];
-                $('modalTitle').textContent = (i < 0 ? 'Add' : 'Edit') + ' · ' + name;
+                $('modalTitle').textContent = (i < 0 ? 'Add' : 'Edit') + ' · ' + sheetLabel(name);
                 $('modalBody').innerHTML = s.headers.map( (h, j) => `<div class="group"><label>${esc(h)}</label><input class="field" data-col="${j}" ${/DATE/i.test(h) && !/COUNT/i.test(h) ? 'type="date"' : ''} ${/COUNT\s*DOWN/i.test(h) ? 'readonly' : ''} value="${esc(r[j] || '')}"></div>`).join('');
                 $('delete').classList.toggle('hidden', i < 0);
                 $('modalbg').classList.add('show')
@@ -946,13 +1022,15 @@ html[data-theme="light"] .modalbg{background:#0b193b99}
                 }
                 );
                 try {
-                    await api('save-row', {
+                    await withLoading('Saving record...', async () => {
+                        await api('save-row', {
                         sheet: name,
                         index: i,
                         row: r
                     });
-                    close();
-                    await load()
+                        close();
+                        await load()
+                    })
                 } catch (e) {
                     alert(e.message)
                 }
@@ -961,12 +1039,14 @@ html[data-theme="light"] .modalbg{background:#0b193b99}
                 if (!edit || edit.i < 0 || !confirm('Delete this row?'))
                     return;
                 try {
-                    await api('delete-row', {
+                    await withLoading('Deleting record...', async () => {
+                        await api('delete-row', {
                         sheet: edit.name,
                         index: edit.i
                     });
-                    close();
-                    await load()
+                        close();
+                        await load()
+                    })
                 } catch (e) {
                     alert(e.message)
                 }
@@ -976,13 +1056,15 @@ html[data-theme="light"] .modalbg{background:#0b193b99}
                 $('changeForm').onsubmit = async e => {
                     e.preventDefault();
                     try {
-                        await api('change-password', {
+                        await withLoading('Updating password...', async () => {
+                            await api('change-password', {
                             currentPassword: $('currentPw').value,
                             newPassword: $('newPw').value
                         });
-                        me.forceChange = false;
-                        view = 'dashboard';
-                        await load()
+                            me.forceChange = false;
+                            view = 'dashboard';
+                            await load()
+                        })
                     } catch (e) {
                         alert(e.message)
                     }
@@ -990,18 +1072,20 @@ html[data-theme="light"] .modalbg{background:#0b193b99}
             }
             async function usersView() {
                 try {
-                    const v = await api('users');
+                    const v = await withLoading('Loading users...', () => api('users'));
                     $('view').innerHTML = `<div class="card"><div class="head">👥 User Controller · Employee ID accounts</div><div class="body"><div class="tools"><input class="field" id="uId" inputmode="numeric" placeholder="Employee ID"><input class="field" id="uName" placeholder="Full name"><input class="field" id="uPass" type="password" placeholder="Initial/reset password (12+)"><select class="field" id="uRole"><option>viewer</option><option>editor</option><option>admin</option></select><label><input id="uActive" type="checkbox" checked> Active</label><button class="btn" id="uSave">Save user</button></div><p class="muted">Password changes are optional. Existing users: leave password blank. Admin password reset requires Firebase Console or trusted Admin SDK on Spark.</p><div class="scroll"><table><tr><th>Employee ID</th><th>Name</th><th>Role</th><th>Active</th><th>Action</th></tr>${v.users.map(u => `<tr><td>${esc(u.employeeId)}</td><td>${esc(u.name)}</td><td>${esc(u.role)}</td><td>${u.active ? 'Yes' : 'No'}</td><td><button class="btn secondary" data-user="${esc(u.employeeId)}">Select</button></td></tr>`).join('')}</table></div></div></div>`;
                     $('uSave').onclick = async () => {
                         try {
-                            await api('save-user', {
+                            await withLoading('Saving user...', async () => {
+                                await api('save-user', {
                                 employeeId: $('uId').value,
                                 name: $('uName').value,
                                 password: $('uPass').value,
                                 role: $('uRole').value,
                                 active: $('uActive').checked
                             });
-                            usersView()
+                                await usersView()
+                            })
                         } catch (e) {
                             alert(e.message)
                         }
@@ -1037,26 +1121,33 @@ html[data-theme="light"] .modalbg{background:#0b193b99}
             }
             $('loginForm').onsubmit = async e => {
                 e.preventDefault();
+                $('loginError').textContent = '';
+                const btn = e.target.querySelector('button');
+                if (btn) btn.disabled = true;
                 try {
-                    await api('login', {
-                        employeeId: $('employeeId').value,
-                        password: $('password').value
-                    });
-                    await load()
+                    await withLoading('Signing in and loading data...', async () => {
+                        await api('login', {
+                            employeeId: $('employeeId').value,
+                            password: $('password').value
+                        });
+                        await load()
+                    })
                 } catch (e) {
                     $('loginError').textContent = e.message
+                } finally {
+                    if (btn) btn.disabled = false;
                 }
             }
             ;
-            const themeKey='folderControllerTheme';function applyTheme(theme){document.documentElement.dataset.theme=theme;const btn=$('themeToggle');if(btn){btn.textContent=theme==='light'?'☾ Dark':'☀ Light';btn.setAttribute('aria-label',theme==='light'?'Switch to dark appearance':'Switch to light appearance')}}try{applyTheme(localStorage.getItem(themeKey)==='light'?'light':'dark')}catch(e){applyTheme('dark')};$('themeToggle').onclick=()=>{const next=document.documentElement.dataset.theme==='light'?'dark':'light';applyTheme(next);try{localStorage.setItem(themeKey,next)}catch(e){}};$('refresh').onclick = () => load().catch(e => alert(e.message));
-            $('logout').onclick = async () => {
+            const themeKey='folderControllerTheme';function applyTheme(theme){document.documentElement.dataset.theme=theme;const btn=$('themeToggle');if(btn){btn.textContent=theme==='light'?'☾ Dark':'☀ Light';btn.setAttribute('aria-label',theme==='light'?'Switch to dark appearance':'Switch to light appearance')}}try{applyTheme(localStorage.getItem(themeKey)==='light'?'light':'dark')}catch(e){applyTheme('dark')};$('themeToggle').onclick=()=>{const next=document.documentElement.dataset.theme==='light'?'dark':'light';applyTheme(next);try{localStorage.setItem(themeKey,next)}catch(e){}};$('refresh').onclick = () => withLoading('Refreshing data...', () => load()).catch(e => alert(e.message));
+            $('logout').onclick = () => withLoading('Signing out...', async () => {
                 await signOut(auth);
                 me = null;
                 db = {};
                 $('app').classList.add('hidden');
                 $('login').classList.remove('hidden');
                 $('password').value = ''
-            }
+            });
             ;
             $('save').onclick = saveEdit;
             $('delete').onclick = deleteEdit;
