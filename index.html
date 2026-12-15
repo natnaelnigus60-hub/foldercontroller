@@ -763,14 +763,19 @@ html[data-theme="light"] .confirmbox{background:#fff;color:#17263d;border-color:
                 }
 
                 if (path === 'state') {
-                    const snaps = await getDocs(collection(firestore, 'folderController_sheets'))
-                      , sheets = {};
+                    const [snaps, settingsSnap] = await Promise.all([
+                        getDocs(collection(firestore, 'folderController_sheets')),
+                        getDocs(collection(firestore, 'folderController_settings'))
+                    ]);
+                    const sheets = {}, settings = {};
                     snaps.forEach(x => sheets[x.id] = unpackSheet(x.data()));
-                    const setting = await getDoc(doc(firestore, 'folderController_settings', 'global'));
+                    settingsSnap.forEach(x => settings[x.id] = x.data());
+                    const globalSet = settings.global || {};
                     return {
                         sheets,
-                        years: setting.exists() ? setting.data().years || 1 : 1,
-                        showFillAll: setting.exists() ? setting.data().showFillAll === true : false
+                        settings,
+                        years: globalSet.years || 1,
+                        showFillAll: globalSet.showFillAll === true
                     };
                 }
                 if (path === 'users') {
@@ -888,10 +893,10 @@ html[data-theme="light"] .confirmbox{background:#fff;color:#17263d;border-color:
                             const syncFields = sh.headers.filter(h => isSyncableCol(h, sh) && (admin || allowedCols.includes(h)));
                             const batch = writeBatch(firestore);
                             batch.set(ref, packSheet(sh));
-                            for (const targetName of ['FAA', 'ECAA', 'EASA', 'GACA', 'FILL SHEET']) {
-                                if (targetName === name) continue;
-                                const tr = sheetRef(targetName)
-                                  , ts = await getDoc(tr);
+                            const targetNames = ['FAA', 'ECAA', 'EASA', 'GACA', 'FILL SHEET'].filter(tName => tName !== name);
+                            const targetSnaps = await Promise.all(targetNames.map(tName => getDoc(sheetRef(tName))));
+                            for (let ti = 0; ti < targetNames.length; ti++) {
+                                const tr = sheetRef(targetNames[ti]), ts = targetSnaps[ti];
                                 if (!ts.exists())
                                     continue;
                                 const t = unpackSheet(ts.data());
@@ -1028,13 +1033,13 @@ html[data-theme="light"] .confirmbox{background:#fff;color:#17263d;border-color:
                 }
             }
             async function load() {
-                me = await api('me');
+                const [meRes, state] = await Promise.all([api('me'), api('state')]);
+                me = meRes;
                 $('identity').textContent = me.employeeId + ' · ' + me.name + ' (' + me.role + ')';
                 document.querySelectorAll('.adminonly').forEach(x => x.classList.toggle('hidden', me.role !== 'admin'));
                 document.querySelectorAll('.supervisoronly').forEach(x => x.classList.toggle('hidden', !['admin', 'supervisor'].includes(me.role)));
                 $('login').classList.add('hidden');
                 $('app').classList.remove('hidden');
-                const state = await api('state');
                 db = state.sheets;
                 years = state.years;
                 showFillAll = state.showFillAll === true;
@@ -1050,16 +1055,18 @@ html[data-theme="light"] .confirmbox{background:#fff;color:#17263d;border-color:
                         if (!list.includes(cap)) list.push(cap);
                     }
                 }
-                try{const cc=await getDoc(doc(firestore,'folderController_settings','columnConfig'));if(cc.exists()&&cc.data().columns)columnConfig=cc.data().columns}catch(e){}
+                const cfg=state.settings||{};
+                if(cfg.columnConfig?.columns)columnConfig=cfg.columnConfig.columns;
+                if(Array.isArray(cfg.dashboard?.sheets))dashboardSheets=cfg.dashboard.sheets;
+                if(Number.isInteger(cfg.alerts?.days))alertDays=cfg.alerts.days;
+                if(cfg.roleVisibility?.roles)roleVisibility=cfg.roleVisibility.roles;
+                if(cfg.roleColumnAccess?.roles)roleColumnAccess=cfg.roleColumnAccess.roles;
                 for (const s of Object.values(db))
                     s.rows.forEach(r => compute(s, r));
-                try{const d=await getDoc(doc(firestore,'folderController_settings','dashboard'));if(d.exists()&&Array.isArray(d.data().sheets))dashboardSheets=d.data().sheets}catch(e){}
-                try{const a=await getDoc(doc(firestore,'folderController_settings','alerts'));if(a.exists()&&Number.isInteger(a.data().days))alertDays=a.data().days}catch(e){}
-                if(me.role==='admin'||me.role==='supervisor'){await directory().catch(()=>{})}
-                await refreshApprovals().catch(e=>console.warn('Approval queue:',e));
-                await refreshMyRequests();
-                try{const p=await getDoc(doc(firestore,'folderController_settings','roleVisibility'));if(p.exists()&&p.data().roles)roleVisibility=p.data().roles}catch(e){}
-                try{const ca=await getDoc(doc(firestore,'folderController_settings','roleColumnAccess'));if(ca.exists()&&ca.data().roles)roleColumnAccess=ca.data().roles}catch(e){}
+                await Promise.all([
+                    (me.role==='admin'||me.role==='supervisor')?directory().catch(()=>{}).then(()=>refreshApprovals().catch(e=>console.warn('Approval queue:',e))):Promise.resolve(),
+                    refreshMyRequests()
+                ]);
                 if (me.forceChange) view = 'password';
                 nav();
                 render();
@@ -1104,7 +1111,7 @@ const COUNT_FIELD=h=>/COUNT\s*DOWN/i.test(h)||Object.values(columnConfig).some(c
 const SKIP_SYNC_COLS=new Set(['NO.','MATCH KEY','FOUND ON CAPABILITIES','FOUND ON SHEETS']);
 const isSyncableCol=(h,sh)=>{const up=String(h??'').trim().toUpperCase();if(!up||SKIP_SYNC_COLS.has(up)||COUNT_FIELD(h))return false;if(sh&&(sh.headers[sh.ataCol]===h||sh.headers[sh.partCol]===h))return false;return true};
 const isDateCol=h=>{const c=columnConfig[h];if(c&&c.type)return c.type==='date';return /DATE/i.test(h)&&!COUNT_FIELD(h)};
-            let roleVisibility={viewer:['dashboard','alerts','mine','FAA','ECAA','EASA','GACA','FILL SHEET'],editor:['dashboard','alerts','mine','FAA','ECAA','EASA','GACA','FILL SHEET'],supervisor:['dashboard','alerts','mine','supervisor','FAA','ECAA','EASA','GACA','FILL SHEET']};let roleColumnAccess={viewer:[],editor:[],supervisor:[]};let supFilterUser='',supSearch='',supPage=0,appHistPage=0,sameAtaSheet='FILL SHEET',sameAtaSelected=new Set();const allowedColsForMe=()=>me?.role==='admin'?null:(roleColumnAccess[me?.role]||[]);const canEditAnyCol=()=>me?.role==='admin'||(allowedColsForMe()?.length>0);const canEditCol=h=>me?.role==='admin'?!COUNT_FIELD(h):(allowedColsForMe()||[]).includes(h);const isAssignedToMe=(r,s)=>me?.role==='admin'||getAssigned(r,s).includes(String(me?.employeeId||''));let dashboardSheets=['FAA'],selectedRows=new Set(),userDirectory=[],alertDays=90,mineFilters={},approvalItems=[],approvalError='',myRequests=[],myRequestsError='';
+            let roleVisibility={viewer:['dashboard','alerts','mine','FAA','ECAA','EASA','GACA','FILL SHEET'],editor:['dashboard','alerts','mine','FAA','ECAA','EASA','GACA','FILL SHEET'],supervisor:['dashboard','alerts','mine','supervisor','FAA','ECAA','EASA','GACA','FILL SHEET']};let roleColumnAccess={viewer:[],editor:[],supervisor:[]};let supFilterUser='',supSearch='',supPage=0,appHistPage=0,selectedApprovals=new Set(),sameAtaSheet='FILL SHEET',sameAtaSelected=new Set();const allowedColsForMe=()=>me?.role==='admin'?null:(roleColumnAccess[me?.role]||[]);const canEditAnyCol=()=>me?.role==='admin'||(allowedColsForMe()?.length>0);const canEditCol=h=>me?.role==='admin'?!COUNT_FIELD(h):(allowedColsForMe()||[]).includes(h);const isAssignedToMe=(r,s)=>me?.role==='admin'||getAssigned(r,s).includes(String(me?.employeeId||''));let dashboardSheets=['FAA'],selectedRows=new Set(),userDirectory=[],alertDays=90,mineFilters={},approvalItems=[],approvalError='',myRequests=[],myRequestsError='';
             const activeSheets=()=>SHEETS.filter(n=>db[n]&&(n!=='FILL SHEET'||showFillAll));
             function ensureColumns(s){let changed=false;for(const h of REQUIRED_COLUMNS){if(idx(s,h)<0){s.headers.push(h);s.rows.forEach(r=>r.push(''));changed=true}}for(const r of s.rows)while(r.length<s.headers.length)r.push('');return changed}
             async function saveWhole(name,s){await setDoc(sheetRef(name),packSheet(s))}
@@ -1117,7 +1124,8 @@ const isDateCol=h=>{const c=columnConfig[h];if(c&&c.type)return c.type==='date';
                 const keyOf=(sh,r)=>{const a=norm(sh.ataCol>=0?r[sh.ataCol]:''),p=norm(sh.partCol>=0?r[sh.partCol]:'');return a&&p.length>=5?a+'|'+p.slice(0,5):''};
                 const order=['FAA','ECAA','EASA','GACA','FILL SHEET'];
                 const loaded={};
-                for(const name of order){const snap=await getDoc(sheetRef(name));if(snap.exists())loaded[name]=unpackSheet(snap.data())}
+                const allSnaps=await getDocs(collection(firestore,'folderController_sheets'));
+                allSnaps.forEach(sn=>{if(order.includes(sn.id))loaded[sn.id]=unpackSheet(sn.data())});
                 const best=new Map();
                 for(const name of order){
                   const sh=loaded[name];if(!sh)continue;
@@ -1179,9 +1187,10 @@ const isDateCol=h=>{const c=columnConfig[h];if(c&&c.type)return c.type==='date';
     if(activeSyncFields.length){
       const batch=writeBatch(firestore);
       batch.set(sheetRef(name),packSheet(s));
-      for(const targetName of ['FAA','ECAA','EASA','GACA','FILL SHEET']){
-        if(targetName===name)continue;
-        const tr=sheetRef(targetName),ts=await getDoc(tr);
+      const bsTargets=['FAA','ECAA','EASA','GACA','FILL SHEET'].filter(tName=>tName!==name);
+      const bsSnaps=await Promise.all(bsTargets.map(tName=>getDoc(sheetRef(tName))));
+      for(let bi=0;bi<bsTargets.length;bi++){
+        const tr=sheetRef(bsTargets[bi]),ts=bsSnaps[bi];
         if(!ts.exists())continue;
         const t=unpackSheet(ts.data());
         let changed=false;
@@ -1202,7 +1211,7 @@ const isDateCol=h=>{const c=columnConfig[h];if(c&&c.type)return c.type==='date';
   await saveWhole(name,s);
 }
             async function bulkAction(name){if(!canEditAnyCol())return showToast('Read only');if(!selectedRows.size)return showToast('Select rows first');const s=db[name],column=$('bulkColumn').value,operation=$('bulkMode').value,text=$('bulkText').value,j=idx(s,column);if(j<0||!canEditCol(column))return showToast('You do not have permission to modify this column');if(me.role!=='admin'&&[...selectedRows].some(i=>!isAssignedToMe(s.rows[i],s)))return showToast('You can only update folders assigned to your Employee ID');if(operation==='remove'&&!text)return showToast('Enter the text to remove');let val=text;const isD=isDateCol(column);if(isD&&operation==='replace'){const parsed=date(text);if(!parsed)return showToast('Enter a valid date (YYYY-MM-DD or DD/MM/YYYY)');val=fmtIsoDate(parsed)}const changes=[...selectedRows].map(i=>{const row=[...s.rows[i]],old=String(row[j]??'');let next=operation==='append'?old+val:operation==='prepend'?val+old:operation==='remove'?old.split(val).join(''):operation==='clear'?'':val;if(isD&&next){const p=date(next);if(p)next=fmtIsoDate(p)}row[j]=next;return [i,row]});if(!await askConfirm(`Apply ${operation} to ${changes.length} rows in ${sheetLabel(name)}?`))return;await withLoading(`Updating ${changes.length} rows in ${sheetLabel(name)}...`,async()=>{await bulkSave(name,changes);selectedRows.clear();await load();view=name;render()})}
-            async function assignRows(name){if(me.role==='viewer')return showToast('Read only');if(!selectedRows.size)return showToast('Select rows first');const id=$('manualAssignId').value.trim()||$('assignId').value;if(!/^\d{3,12}$/.test(id))return showToast('Enter a valid employee ID');const s=db[name];let j=idx(s,'ASSIGNED EMPLOYEE ID');if(j<0){s.headers.push('ASSIGNED EMPLOYEE ID');s.rows.forEach(r=>r.push(''));j=s.headers.length-1}const norm=v=>String(v??'').toUpperCase().replace(/[^A-Z0-9]/g,'');const keyOf=(sh,r)=>{const a=norm(sh.ataCol>=0?r[sh.ataCol]:''),p=norm(sh.partCol>=0?r[sh.partCol]:'');return a&&p.length>=5?a+'|'+p.slice(0,5):''};const keys=new Set();for(const i of selectedRows){s.rows[i][j]=id;const k=keyOf(s,s.rows[i]);if(k)keys.add(k)}if(!await askConfirm(`Assign ${selectedRows.size} rows to employee ${id}?`))return;await withLoading(`Assigning ${selectedRows.size} rows...`,async()=>{const batch=writeBatch(firestore);batch.set(sheetRef(name),packSheet(s));if(keys.size){for(const targetName of SHEETS){if(targetName===name)continue;const tr=sheetRef(targetName),ts=await getDoc(tr);if(!ts.exists())continue;const t=unpackSheet(ts.data());let z=idx(t,'ASSIGNED EMPLOYEE ID');let changed=false;for(const r of t.rows){if(!keys.has(keyOf(t,r)))continue;if(z<0){t.headers.push('ASSIGNED EMPLOYEE ID');t.rows.forEach(rr=>rr.push(''));z=t.headers.length-1}r[z]=id;changed=true}if(changed)batch.set(tr,packSheet(t))}}await batch.commit();selectedRows.clear();await load();view=name;render()})}
+            async function assignRows(name){if(me.role==='viewer')return showToast('Read only');if(!selectedRows.size)return showToast('Select rows first');const id=$('manualAssignId').value.trim()||$('assignId').value;if(!/^\d{3,12}$/.test(id))return showToast('Enter a valid employee ID');const s=db[name];let j=idx(s,'ASSIGNED EMPLOYEE ID');if(j<0){s.headers.push('ASSIGNED EMPLOYEE ID');s.rows.forEach(r=>r.push(''));j=s.headers.length-1}const norm=v=>String(v??'').toUpperCase().replace(/[^A-Z0-9]/g,'');const keyOf=(sh,r)=>{const a=norm(sh.ataCol>=0?r[sh.ataCol]:''),p=norm(sh.partCol>=0?r[sh.partCol]:'');return a&&p.length>=5?a+'|'+p.slice(0,5):''};const keys=new Set();for(const i of selectedRows){s.rows[i][j]=id;const k=keyOf(s,s.rows[i]);if(k)keys.add(k)}if(!await askConfirm(`Assign ${selectedRows.size} rows to employee ${id}?`))return;await withLoading(`Assigning ${selectedRows.size} rows...`,async()=>{const batch=writeBatch(firestore);batch.set(sheetRef(name),packSheet(s));if(keys.size){const asTargets=SHEETS.filter(tName=>tName!==name);const asSnaps=await Promise.all(asTargets.map(tName=>getDoc(sheetRef(tName))));for(let ai=0;ai<asTargets.length;ai++){const tr=sheetRef(asTargets[ai]),ts=asSnaps[ai];if(!ts.exists())continue;const t=unpackSheet(ts.data());let z=idx(t,'ASSIGNED EMPLOYEE ID');let changed=false;for(const r of t.rows){if(!keys.has(keyOf(t,r)))continue;if(z<0){t.headers.push('ASSIGNED EMPLOYEE ID');t.rows.forEach(rr=>rr.push(''));z=t.headers.length-1}r[z]=id;changed=true}if(changed)batch.set(tr,packSheet(t))}}await batch.commit();selectedRows.clear();await load();view=name;render()})}
             const normalized=v=>String(v??'').toUpperCase().replace(/[^A-Z0-9]/g,'');
             const ataOf=(r,s)=>{const i=s.ataCol;return normalized(i>=0?r[i]:'')};
             const partOf=(r,s)=>{const i=s.partCol;return normalized(i>=0?r[i]:'')};
@@ -1367,7 +1376,74 @@ function pendingCount(){return approvalItems.filter(x=>x.state==='pending').leng
                 throw e;
               }
             }
-            function renderApprovals(){if(me.role!=='admin')return;$('view').innerHTML='<div class="note">Loading approvals...</div>';const whoLabel=id=>{if(!id)return'—';const u=userDirectory.find(z=>String(z.employeeId)===String(id));return u?`${u.name} (${id})`:String(id)};let pending=approvalItems.filter(x=>x.state==='pending').sort((a,b)=>String(b.submittedAt||'').localeCompare(String(a.submittedAt||'')));pending=sortItems(pending,'appPend',{sheet:x=>sheetLabel(x.sheet),ata:x=>approvalAta(x),mk:x=>x.matchKey,emp:x=>whoLabel(x.employeeId),field:x=>x.field,prev:x=>x.previousValue,req:x=>x.proposedValue,sub:x=>x.submittedAt},['sub']);let history=approvalItems.filter(x=>['approved','rejected'].includes(x.state)).sort((a,b)=>String(b.reviewedAt||'').localeCompare(String(a.reviewedAt||'')));history=sortItems(history,'appHist',{sheet:x=>sheetLabel(x.sheet),ata:x=>x.ataReference||x.matchKey,emp:x=>whoLabel(x.employeeId),sub:x=>x.submittedAt,field:x=>x.field,prev:x=>x.previousValue,req:x=>x.proposedValue,dec:x=>x.state,fin:x=>x.finalValue||'',rev:x=>whoLabel(x.reviewedBy),revAt:x=>x.reviewedAt},['sub','revAt']);$('view').innerHTML=`<div class="card"><div class="head">Pending Status Approvals · ${pending.length} <button class="btn secondary" id="refreshApproval">Refresh</button></div>${approvalError?`<div class="note">${esc(approvalError)}</div>`:''}<div class="scroll"><table><thead><tr><th>${thSort('appPend','sheet','Capability')}</th><th>${thSort('appPend','ata','ATA / CMM')}</th><th>${thSort('appPend','mk','Match key')}</th><th>${thSort('appPend','emp','Employee ID')}</th><th>${thSort('appPend','field','Field')}</th><th>${thSort('appPend','prev','Previous')}</th><th>${thSort('appPend','req','Requested')}</th><th>${thSort('appPend','sub','Submitted at')}</th><th>Final approved status (editable)</th><th>Review reason</th><th>Action</th></tr></thead><tbody>${pending.map(x=>`<tr><td>${esc(sheetLabel(x.sheet))}</td><td>${esc(approvalAta(x))}</td><td>${esc(x.matchKey)}</td><td>${esc(whoLabel(x.employeeId))}</td><td>${esc(x.field)}</td><td>${esc(x.previousValue)}</td><td>${esc(x.proposedValue)}</td><td>${esc(fmtTime(x.submittedAt))}</td><td><input class="field finalStatus" data-id="${esc(x.id)}" value="${esc(x.proposedValue)}" aria-label="Final approved status" style="min-width:150px"></td><td><textarea class="field reviewReason" data-id="${esc(x.id)}" rows="2" placeholder="Reason required"></textarea></td><td style="white-space:nowrap"><button class="btn secondary" data-app-detail="${esc(x.matchKey)}" data-app-sheet="${esc(x.sheet)}">Detail</button> <button class="btn" data-approve="${esc(x.id)}">Approve</button> <button class="btn red" data-reject="${esc(x.id)}">Reject</button></td></tr>`).join('')||'<tr><td colspan="11">No pending approvals</td></tr>'}</tbody></table></div></div><div class="card"><div class="head">Recent Decisions (Approved / Rejected) · ${history.length}</div><div class="scroll"><table><thead><tr><th>${thSort('appHist','sheet','Capability')}</th><th>${thSort('appHist','ata','ATA / CMM')}</th><th>${thSort('appHist','emp','Submitted by')}</th><th>${thSort('appHist','sub','Submitted at')}</th><th>${thSort('appHist','field','Field')}</th><th>${thSort('appHist','prev','Previous')}</th><th>${thSort('appHist','req','Requested')}</th><th>${thSort('appHist','dec','Decision')}</th><th>${thSort('appHist','fin','Final status')}</th><th>${thSort('appHist','rev','Reviewed by')}</th><th>${thSort('appHist','revAt','Reviewed at')}</th><th>Reason</th></tr></thead><tbody>${history.slice(appHistPage*50,(appHistPage+1)*50).map(x=>`<tr><td>${esc(sheetLabel(x.sheet))}</td><td>${esc(x.ataReference||x.matchKey)}</td><td>${esc(whoLabel(x.employeeId))}</td><td>${esc(fmtTime(x.submittedAt))}</td><td>${esc(x.field)}</td><td>${esc(x.previousValue)}</td><td>${esc(x.proposedValue)}</td><td><span class="badge ${x.state==='approved'?'green':'bad'}">${esc(x.state)}</span></td><td>${esc(x.finalValue||'—')}</td><td><b>${esc(whoLabel(x.reviewedBy))}</b></td><td>${esc(fmtTime(x.reviewedAt))}</td><td>${esc(x.reviewComment||'')}</td></tr>`).join('')||'<tr><td colspan="12">No reviewed decisions yet</td></tr>'}</tbody></table></div><div class="pager"><button class="btn secondary" id="histPrev" ${appHistPage===0?'disabled':''}>Previous</button> ${history.length?appHistPage*50+1:0}–${Math.min(history.length,(appHistPage+1)*50)} of ${history.length} <button class="btn secondary" id="histNext" ${(appHistPage+1)*50>=history.length?'disabled':''}>Next</button></div></div>`;$('histPrev').onclick=()=>{appHistPage--;renderApprovals()};$('histNext').onclick=()=>{appHistPage++;renderApprovals()};bindTableSorts(()=>{appHistPage=0;renderApprovals()});document.querySelectorAll('[data-app-detail]').forEach(b=>b.onclick=()=>jumpToMatchKey(b.dataset.appDetail,b.dataset.appSheet));$('refreshApproval').onclick=()=>withLoading('Refreshing approvals...',async()=>{await refreshApprovals().catch(e=>approvalError=e.message);renderApprovals()});document.querySelectorAll('[data-approve]').forEach(b=>b.onclick=async()=>{const x=approvalItems.find(x=>x.id===b.dataset.approve);const reason=[...document.querySelectorAll('.reviewReason')].find(t=>t.dataset.id===x.id)?.value.trim();if(!reason)return showToast('Enter approval reason',true);if(await askConfirm('Approve this status update?'))runApproveWithOverwriteCheck(x,reason,[...document.querySelectorAll('.finalStatus')].find(t=>t.dataset.id===x.id)?.value).catch(e=>showToast(e.message,true))});document.querySelectorAll('[data-reject]').forEach(b=>b.onclick=async()=>{const x=approvalItems.find(x=>x.id===b.dataset.reject);const reason=[...document.querySelectorAll('.reviewReason')].find(t=>t.dataset.id===x.id)?.value.trim();if(!reason)return showToast('Enter rejection reason',true);if(await askConfirm('Reject this status update?'))reviewProposal(x,false,reason,'').catch(e=>showToast(e.message,true))})}
+            async function bulkReviewProposals(items,approve,bulkReason,finalMap,reasonMap){
+              if(me.role!=='admin')throw Error('Admin only');
+              const targets=items.filter(x=>x&&x.state==='pending');
+              if(!targets.length)throw Error('Select at least one pending request');
+              for(const x of targets){
+                const r=(reasonMap.get(x.id)||bulkReason||'').trim();
+                if(!r||r.length>1000)throw Error('Enter a review reason (1–1000 characters)');
+                if(approve){
+                  const fv=String(finalMap.get(x.id)??x.proposedValue??'').trim();
+                  if(!fv)throw Error(`Enter final approved status for ${x.matchKey}`);
+                }
+              }
+              await withLoading(approve?`Approving ${targets.length} requests...`:`Rejecting ${targets.length} requests...`,async()=>{
+                const nowIso=new Date().toISOString();
+                const dirtySheets=new Set();
+                const sheetDocs={};
+                if(approve){
+                  const snaps=await getDocs(collection(firestore,'folderController_sheets'));
+                  snaps.forEach(sn=>{if(['FILL SHEET','FAA','ECAA','EASA','GACA'].includes(sn.id))sheetDocs[sn.id]=unpackSheet(sn.data())});
+                  let staleCount=0;
+                  for(const x of targets){
+                    const src=sheetDocs[x.sheet];
+                    if(!src)continue;
+                    const j=idx(src,x.field);
+                    if(j<0)continue;
+                    const matches=src.rows.filter(r=>matchOf(r,src)===x.matchKey);
+                    if(matches.length===1&&String(matches[0][j]??'').trim()!==String(x.previousValue??'').trim())staleCount++;
+                  }
+                  if(staleCount>0){
+                    const ok=await askConfirm(`${staleCount} selected request(s) had their original status changed after submission. Approve and update anyway?`);
+                    if(!ok)return;
+                  }
+                  for(const x of targets){
+                    const fv=String(finalMap.get(x.id)??x.proposedValue??'').trim();
+                    let foundSrc=false;
+                    for(const name of ['FILL SHEET','FAA','ECAA','EASA','GACA']){
+                      const sh=sheetDocs[name];if(!sh)continue;
+                      const j=idx(sh,x.field);if(j<0)continue;
+                      const matches=sh.rows.filter(r=>matchOf(r,sh)===x.matchKey);
+                      if(matches.length>1)throw Error(`Ambiguous MATCH KEY in ${name} for ${x.matchKey}. Resolve duplicates first.`);
+                      if(matches.length===1){matches[0][j]=fv;dirtySheets.add(name);if(name===x.sheet)foundSrc=true}
+                    }
+                    if(!foundSrc)throw Error(`Record ${x.matchKey} in ${sheetLabel(x.sheet)} no longer matches its MATCH KEY`);
+                  }
+                }
+                const ops=[];
+                for(const name of dirtySheets)ops.push({type:'set',ref:sheetRef(name),data:packSheet(sheetDocs[name])});
+                for(const x of targets){
+                  const r=(reasonMap.get(x.id)||bulkReason||'').trim();
+                  const fv=approve?String(finalMap.get(x.id)??x.proposedValue??'').trim():null;
+                  ops.push({type:'update',ref:doc(approvalCollection(),x.id),data:{state:approve?'approved':'rejected',reviewComment:r,finalValue:fv,reviewedBy:String(me.employeeId),reviewedAt:nowIso}});
+                }
+                for(let i=0;i<ops.length;i+=450){
+                  const batch=writeBatch(firestore);
+                  for(const op of ops.slice(i,i+450)){
+                    if(op.type==='set')batch.set(op.ref,op.data);
+                    else batch.update(op.ref,op.data);
+                  }
+                  await batch.commit();
+                }
+                selectedApprovals.clear();
+                await load();
+                view='approvals';
+                render();
+                showToast(`${approve?'Approved':'Rejected'} ${targets.length} request(s).`);
+              });
+            }
+            function renderApprovals(){if(me.role!=='admin')return;$('view').innerHTML='<div class="note">Loading approvals...</div>';const whoLabel=id=>{if(!id)return'—';const u=userDirectory.find(z=>String(z.employeeId)===String(id));return u?`${u.name} (${id})`:String(id)};let pending=approvalItems.filter(x=>x.state==='pending').sort((a,b)=>String(b.submittedAt||'').localeCompare(String(a.submittedAt||'')));const pendingIds=new Set(pending.map(x=>x.id));for(const id of [...selectedApprovals])if(!pendingIds.has(id))selectedApprovals.delete(id);pending=sortItems(pending,'appPend',{sheet:x=>sheetLabel(x.sheet),ata:x=>approvalAta(x),mk:x=>x.matchKey,emp:x=>whoLabel(x.employeeId),field:x=>x.field,prev:x=>x.previousValue,req:x=>x.proposedValue,sub:x=>x.submittedAt},['sub']);let history=approvalItems.filter(x=>['approved','rejected'].includes(x.state)).sort((a,b)=>String(b.reviewedAt||'').localeCompare(String(a.reviewedAt||'')));history=sortItems(history,'appHist',{sheet:x=>sheetLabel(x.sheet),ata:x=>x.ataReference||x.matchKey,emp:x=>whoLabel(x.employeeId),sub:x=>x.submittedAt,field:x=>x.field,prev:x=>x.previousValue,req:x=>x.proposedValue,dec:x=>x.state,fin:x=>x.finalValue||'',rev:x=>whoLabel(x.reviewedBy),revAt:x=>x.reviewedAt},['sub','revAt']);const allChecked=pending.length>0&&pending.every(x=>selectedApprovals.has(x.id));$('view').innerHTML=`<div class="card"><div class="head">Pending Status Approvals · ${pending.length} <button class="btn secondary" id="refreshApproval">Refresh</button></div>${approvalError?`<div class="note">${esc(approvalError)}</div>`:''}<div class="body" style="padding-bottom:0"><div class="tools"><button class="btn secondary" id="appSelAll">Select all (${pending.length})</button><button class="btn secondary" id="appClearSel">Clear</button><span class="muted" id="appSelCount">${selectedApprovals.size} selected</span><input class="field" id="appBulkReason" placeholder="Bulk review reason (required unless entered per row)" style="min-width:250px;flex:1"><button class="btn" id="appBulkApprove">Approve Selected</button><button class="btn red" id="appBulkReject">Reject Selected</button></div></div><div class="scroll"><table><thead><tr><th style="width:36px"><input type="checkbox" id="appChkAll" ${allChecked?'checked':''} title="Select all"></th><th>${thSort('appPend','sheet','Capability')}</th><th>${thSort('appPend','ata','ATA / CMM')}</th><th>${thSort('appPend','mk','Match key')}</th><th>${thSort('appPend','emp','Employee ID')}</th><th>${thSort('appPend','field','Field')}</th><th>${thSort('appPend','prev','Previous')}</th><th>${thSort('appPend','req','Requested')}</th><th>${thSort('appPend','sub','Submitted at')}</th><th>Final approved status (editable)</th><th>Review reason</th><th>Action</th></tr></thead><tbody>${pending.map(x=>`<tr><td><input type="checkbox" class="appChk" data-id="${esc(x.id)}" ${selectedApprovals.has(x.id)?'checked':''}></td><td>${esc(sheetLabel(x.sheet))}</td><td>${esc(approvalAta(x))}</td><td>${esc(x.matchKey)}</td><td>${esc(whoLabel(x.employeeId))}</td><td>${esc(x.field)}</td><td>${esc(x.previousValue)}</td><td>${esc(x.proposedValue)}</td><td>${esc(fmtTime(x.submittedAt))}</td><td><input class="field finalStatus" data-id="${esc(x.id)}" value="${esc(x.proposedValue)}" aria-label="Final approved status" style="min-width:150px"></td><td><textarea class="field reviewReason" data-id="${esc(x.id)}" rows="2" placeholder="Reason required"></textarea></td><td style="white-space:nowrap"><button class="btn secondary" data-app-detail="${esc(x.matchKey)}" data-app-sheet="${esc(x.sheet)}">Detail</button> <button class="btn" data-approve="${esc(x.id)}">Approve</button> <button class="btn red" data-reject="${esc(x.id)}">Reject</button></td></tr>`).join('')||'<tr><td colspan="12">No pending approvals</td></tr>'}</tbody></table></div></div><div class="card"><div class="head">Recent Decisions (Approved / Rejected) · ${history.length}</div><div class="scroll"><table><thead><tr><th>${thSort('appHist','sheet','Capability')}</th><th>${thSort('appHist','ata','ATA / CMM')}</th><th>${thSort('appHist','emp','Submitted by')}</th><th>${thSort('appHist','sub','Submitted at')}</th><th>${thSort('appHist','field','Field')}</th><th>${thSort('appHist','prev','Previous')}</th><th>${thSort('appHist','req','Requested')}</th><th>${thSort('appHist','dec','Decision')}</th><th>${thSort('appHist','fin','Final status')}</th><th>${thSort('appHist','rev','Reviewed by')}</th><th>${thSort('appHist','revAt','Reviewed at')}</th><th>Reason</th></tr></thead><tbody>${history.slice(appHistPage*50,(appHistPage+1)*50).map(x=>`<tr><td>${esc(sheetLabel(x.sheet))}</td><td>${esc(x.ataReference||x.matchKey)}</td><td>${esc(whoLabel(x.employeeId))}</td><td>${esc(fmtTime(x.submittedAt))}</td><td>${esc(x.field)}</td><td>${esc(x.previousValue)}</td><td>${esc(x.proposedValue)}</td><td><span class="badge ${x.state==='approved'?'green':'bad'}">${esc(x.state)}</span></td><td>${esc(x.finalValue||'—')}</td><td><b>${esc(whoLabel(x.reviewedBy))}</b></td><td>${esc(fmtTime(x.reviewedAt))}</td><td>${esc(x.reviewComment||'')}</td></tr>`).join('')||'<tr><td colspan="12">No reviewed decisions yet</td></tr>'}</tbody></table></div><div class="pager"><button class="btn secondary" id="histPrev" ${appHistPage===0?'disabled':''}>Previous</button> ${history.length?appHistPage*50+1:0}–${Math.min(history.length,(appHistPage+1)*50)} of ${history.length} <button class="btn secondary" id="histNext" ${(appHistPage+1)*50>=history.length?'disabled':''}>Next</button></div></div>`;const syncSelUi=()=>{$('appSelCount').textContent=`${selectedApprovals.size} selected`;$('appChkAll').checked=pending.length>0&&pending.every(x=>selectedApprovals.has(x.id))};document.querySelectorAll('.appChk').forEach(c=>c.onchange=()=>{if(c.checked)selectedApprovals.add(c.dataset.id);else selectedApprovals.delete(c.dataset.id);syncSelUi()});$('appChkAll').onchange=e=>{if(e.target.checked)pending.forEach(x=>selectedApprovals.add(x.id));else selectedApprovals.clear();document.querySelectorAll('.appChk').forEach(c=>c.checked=e.target.checked);syncSelUi()};$('appSelAll').onclick=()=>{pending.forEach(x=>selectedApprovals.add(x.id));document.querySelectorAll('.appChk').forEach(c=>c.checked=true);syncSelUi()};$('appClearSel').onclick=()=>{selectedApprovals.clear();document.querySelectorAll('.appChk').forEach(c=>c.checked=false);syncSelUi()};const runBulk=async isApprove=>{const chosen=pending.filter(x=>selectedApprovals.has(x.id));if(!chosen.length)return showToast('Select at least one pending request',true);const bulkReason=$('appBulkReason').value.trim();const reasonMap=new Map(),finalMap=new Map();document.querySelectorAll('.reviewReason').forEach(t=>reasonMap.set(t.dataset.id,t.value.trim()));document.querySelectorAll('.finalStatus').forEach(i=>finalMap.set(i.dataset.id,i.value));const missing=chosen.filter(x=>!(reasonMap.get(x.id)||bulkReason));if(missing.length)return showToast('Enter a bulk review reason or per-row reason',true);if(!await askConfirm(`${isApprove?'Approve':'Reject'} ${chosen.length} selected status request(s)?`))return;bulkReviewProposals(chosen,isApprove,bulkReason,finalMap,reasonMap).catch(e=>showToast(e.message,true))};$('appBulkApprove').onclick=()=>runBulk(true);$('appBulkReject').onclick=()=>runBulk(false);$('histPrev').onclick=()=>{appHistPage--;renderApprovals()};$('histNext').onclick=()=>{appHistPage++;renderApprovals()};bindTableSorts(()=>{appHistPage=0;renderApprovals()});document.querySelectorAll('[data-app-detail]').forEach(b=>b.onclick=()=>jumpToMatchKey(b.dataset.appDetail,b.dataset.appSheet));$('refreshApproval').onclick=()=>withLoading('Refreshing approvals...',async()=>{await refreshApprovals().catch(e=>approvalError=e.message);renderApprovals()});document.querySelectorAll('[data-approve]').forEach(b=>b.onclick=async()=>{const x=approvalItems.find(x=>x.id===b.dataset.approve);const reason=[...document.querySelectorAll('.reviewReason')].find(t=>t.dataset.id===x.id)?.value.trim();if(!reason)return showToast('Enter approval reason',true);if(await askConfirm('Approve this status update?'))runApproveWithOverwriteCheck(x,reason,[...document.querySelectorAll('.finalStatus')].find(t=>t.dataset.id===x.id)?.value).catch(e=>showToast(e.message,true))});document.querySelectorAll('[data-reject]').forEach(b=>b.onclick=async()=>{const x=approvalItems.find(x=>x.id===b.dataset.reject);const reason=[...document.querySelectorAll('.reviewReason')].find(t=>t.dataset.id===x.id)?.value.trim();if(!reason)return showToast('Enter rejection reason',true);if(await askConfirm('Reject this status update?'))reviewProposal(x,false,reason,'').catch(e=>showToast(e.message,true))})}
 
             async function saveSupervisorComment(name, i, comment) {
               if(!['admin','supervisor'].includes(me.role)) throw Error('Supervisor or admin only');
@@ -1387,9 +1463,10 @@ function pendingCount(){return approvalItems.filter(x=>x.state==='pending').leng
                 const batch = writeBatch(firestore);
                 batch.set(ref, packSheet(sh));
                 if (mk) {
-                  for (const targetName of SHEETS) {
-                    if (targetName === name) continue;
-                    const tr = sheetRef(targetName), ts = await getDoc(tr);
+                  const supTargets = SHEETS.filter(tName => tName !== name);
+                  const supSnaps = await Promise.all(supTargets.map(tName => getDoc(sheetRef(tName))));
+                  for (let si = 0; si < supTargets.length; si++) {
+                    const tr = sheetRef(supTargets[si]), ts = supSnaps[si];
                     if (!ts.exists()) continue;
                     const t = unpackSheet(ts.data());
                     let z = idx(t, 'SUPERVISOR COMMENT');
