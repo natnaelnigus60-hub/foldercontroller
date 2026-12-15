@@ -1165,10 +1165,17 @@ function getSort(scope){return tableSorts[scope]||{key:null,dir:1}}
 function thSort(scope,key,label){const st=getSort(scope),act=st.key===key;return `<span class="sortHdr ${act?'active':''}" data-tsort="${esc(scope)}" data-tkey="${esc(key)}">${esc(label)}<span class="sortInd">${act?(st.dir===1?'▲':'▼'):'⇅'}</span></span>`}
 function sortItems(items,scope,getters,dateKeys=[]){const st=getSort(scope);if(!st.key||!getters[st.key])return items;const get=getters[st.key],isD=dateKeys.includes(st.key);return [...items].sort((a,b)=>{const va=String(get(a)??'').trim(),vb=String(get(b)??'').trim();if(!va&&!vb)return 0;if(!va)return 1;if(!vb)return -1;if(isD){const da=date(va),dbv=date(vb);if(da&&dbv)return(da-dbv)*st.dir}const na=Number(va),nb=Number(vb);if(!isNaN(na)&&!isNaN(nb))return(na-nb)*st.dir;return va.localeCompare(vb,undefined,{numeric:true,sensitivity:'base'})*st.dir})}
 function bindTableSorts(rerender){document.querySelectorAll('[data-tsort]').forEach(el=>el.onclick=()=>{const sc=el.dataset.tsort,k=el.dataset.tkey,cur=getSort(sc);if(cur.key===k){if(cur.dir===1)tableSorts[sc]={key:k,dir:-1};else tableSorts[sc]={key:null,dir:1}}else tableSorts[sc]={key:k,dir:1};rerender()})}
-function jumpToMatchKey(mk,fallbackSheet='FILL SHEET'){
-  const hasFill=mk&&db['FILL SHEET']&&db['FILL SHEET'].rows.some(r=>matchOf(r,db['FILL SHEET'])===mk);
-  view=hasFill?'FILL SHEET':(db[fallbackSheet]?fallbackSheet:'FILL SHEET');
-  page=0;search='';filters={};selectedRows.clear();
+function jumpToMatchKey(mk,fallbackSheet='FAA'){
+  const avail=activeSheets();
+  const hasMatch=n=>mk&&db[n]&&db[n].rows.some(r=>matchOf(r,db[n])===mk);
+  if(showFillAll&&hasMatch('FILL SHEET')){
+    view='FILL SHEET';
+  }else if(fallbackSheet&&avail.includes(fallbackSheet)&&(hasMatch(fallbackSheet)||!mk)){
+    view=fallbackSheet;
+  }else{
+    view=avail.find(hasMatch)||(fallbackSheet&&avail.includes(fallbackSheet)?fallbackSheet:avail[0]||'dashboard');
+  }
+  page=0;search='';filters={};sortCol=-1;sortDir=1;exactStatusFilter=null;selectedRows.clear();
   matchKeyFilter=mk||'';
   render();
 }
