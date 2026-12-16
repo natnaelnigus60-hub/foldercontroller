@@ -1272,7 +1272,7 @@ function jumpToMatchKey(mk,fallbackSheet='FAA'){
             const approvalCollection=()=>collection(firestore,'folderController_statusApprovals');
             async function refreshApprovals(){if(!['admin','supervisor'].includes(me?.role)){approvalItems=[];return}try{const snapshot=await getDocs(approvalCollection());let items=snapshot.docs.map(d=>({id:d.id,...d.data()}));if(me.role==='supervisor'){const supIds=new Set(userDirectory.map(u=>String(u.employeeId)));items=items.filter(x=>supIds.has(String(x.employeeId)))}approvalItems=items;approvalError=''}catch(e){approvalItems=[];approvalError='Unable to load approval requests: '+e.message;throw e}}
             async function refreshMyRequests(){if(!me)return;try{const q=query(approvalCollection(),where('employeeId','==',String(me.employeeId)));const result=await getDocs(q);myRequests=result.docs.map(d=>({id:d.id,...d.data()}));myRequestsError=''}catch(e){myRequests=[];myRequestsError=e.message}}
-            function proposalFor(name,i,field){const sh=db[name],key=matchOf(sh.rows[i],sh);return myRequests.filter(x=>x.sheet===name&&x.matchKey===key&&x.field===field).sort((a,b)=>String(b.submittedAt||'').localeCompare(String(a.submittedAt||'')))[0]}
+            function proposalFor(name,i,field){const sh=db[name],key=matchOf(sh.rows[i],sh);return myRequests.filter(x=>(key?x.matchKey===key:(x.sheet===name&&x.matchKey===key))&&x.field===field).sort((a,b)=>String(b.submittedAt||'').localeCompare(String(a.submittedAt||'')))[0]}
             function approvalAta(x){if(x.ataReference)return x.ataReference;const sh=db[x.sheet],r=sh?.rows?.[x.rowIndex];return r&&matchOf(r,sh)===x.matchKey?String(r[sh.ataCol]):x.matchKey}
             function notifyDecisions(){if(!me||!myRequests.length)return;const key='fcSeenDecisions_'+me.employeeId;let seen=[];try{seen=JSON.parse(localStorage.getItem(key)||'[]')}catch(e){}const fresh=myRequests.filter(x=>['approved','rejected'].includes(x.state)&&!seen.includes(x.id));if(!fresh.length)return;const messages=fresh.map(x=>`ATA NO. ${approvalAta(x)} ${x.field} ${x.state.toUpperCase()}${x.state==='approved'&&x.finalValue&&x.finalValue!==x.proposedValue?' — Admin changed status to '+x.finalValue:''}${x.reviewComment?' — '+x.reviewComment:''}`);document.getElementById('decisionToast')?.remove();const box=document.createElement('div');box.id='decisionToast';box.style.cssText='position:fixed;bottom:20px;right:20px;z-index:100;background:#17345c;color:white;border:1px solid #60a5fa;border-radius:12px;padding:18px;max-width:min(500px,90vw)';box.innerHTML=`<strong>🔔 Status request decision</strong>${messages.slice(0,4).map(m=>`<p>${esc(m)}</p>`).join('')}<button class="btn">OK</button>`;document.body.appendChild(box);box.querySelector('button').onclick=()=>box.remove();try{localStorage.setItem(key,JSON.stringify([...seen,...fresh.map(x=>x.id)].slice(-500)))}catch(e){}if('Notification'in window&&Notification.permission==='granted')new Notification('Folder Controller status decision',{body:messages.slice(0,3).join(' | ')})}
             function notifyAdminDecisions(){
@@ -1651,8 +1651,24 @@ function pendingCount(){return approvalItems.filter(x=>x.state==='pending').leng
               });
             }
             function renderMyStatus(){
-              const mine=activeSheets().flatMap(name=>db[name].rows.map((r,i)=>({name,r,i,s:db[name]})).filter(x=>getAssigned(x.r,x.s).includes(String(me.employeeId))));
-              const cols=[['Capability',x=>sheetLabel(x.name)],['ATA/CMM',x=>x.r[x.s.ataCol]],['Part number',x=>x.r[x.s.partCol]],['STATUS 1',x=>x.r[idx(x.s,'STATUS 1')]],['STATUS 2',x=>x.r[idx(x.s,'STATUS 2')]],['Owner',x=>x.r[idx(x.s,'OWNER')]],['Inspector ID',x=>x.r[idx(x.s,'INSPECTOR ID')]],['Supervisor Comment',x=>x.r[idx(x.s,'SUPERVISOR COMMENT')]]];
+              const rawMine=activeSheets().flatMap(name=>db[name].rows.map((r,i)=>({name,r,i,s:db[name],mk:matchOf(r,db[name])})).filter(x=>getAssigned(x.r,x.s).includes(String(me.employeeId))));
+              const mineByMk=new Map(),mine=[];
+              for(const item of rawMine){
+                if(item.mk){
+                  if(!mineByMk.has(item.mk)){
+                    item.caps=(foundOnMap.get(item.mk)||[item.name]).map(sheetLabel);
+                    mineByMk.set(item.mk,item);
+                    mine.push(item);
+                  }else{
+                    const ex=mineByMk.get(item.mk),lbl=sheetLabel(item.name);
+                    if(!ex.caps.includes(lbl))ex.caps.push(lbl);
+                  }
+                }else{
+                  item.caps=[sheetLabel(item.name)];
+                  mine.push(item);
+                }
+              }
+              const cols=[['Capability',x=>(x.caps||[sheetLabel(x.name)]).join(', ')],['ATA/CMM',x=>x.r[x.s.ataCol]],['Part number',x=>x.r[x.s.partCol]],['STATUS 1',x=>x.r[idx(x.s,'STATUS 1')]],['STATUS 2',x=>x.r[idx(x.s,'STATUS 2')]],['Owner',x=>x.r[idx(x.s,'OWNER')]],['Inspector ID',x=>x.r[idx(x.s,'INSPECTOR ID')]],['Supervisor Comment',x=>x.r[idx(x.s,'SUPERVISOR COMMENT')]]];
               let filtered=mine.filter(x=>cols.every(([h,get])=>String(get(x)??'').toLowerCase().includes(String(mineFilters[h]||'').toLowerCase())));const mineGetters=Object.fromEntries(cols.map(([h,get])=>[h,get]));filtered=sortItems(filtered,'mine',mineGetters);
               // Count only the signed-in employee's assigned rows, using official STATUS 1 values.
               // These counts intentionally do not include pending or rejected proposals.
