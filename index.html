@@ -523,7 +523,20 @@ html[data-theme="light"] .spinner{border-color:#d6dfeb;border-top-color:#2563eb}
 .confirmbox{width:min(420px,100%);background:#111b2d;border:1px solid #334661;border-radius:12px;overflow:hidden;box-shadow:0 16px 40px rgba(0,0,0,0.55)}
 .confirmbox .body{padding:18px;line-height:1.45}
 html[data-theme="light"] .toast{background:#fff;color:#17263d;box-shadow:0 8px 24px rgba(15,23,42,0.12)}
-html[data-theme="light"] .confirmbox{background:#fff;color:#17263d;border-color:#d6dfeb}</style>
+html[data-theme="light"] .confirmbox{background:#fff;color:#17263d;border-color:#d6dfeb}.trnTabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.trnBadge{display:inline-block;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:700;white-space:nowrap}
+.trnBadge.bad{background:#7f1d1d55;color:#fca5a5;border:1px solid #ef444466}
+.trnBadge.warn{background:#78350f55;color:#fde68a;border:1px solid #f59e0b66}
+.trnBadge.ok{background:#14532d55;color:#86efac;border:1px solid #22c55e66}
+.trnBadge.na{background:#33415555;color:#94a3b8;border:1px solid #64748b44}
+html[data-theme="light"] .trnBadge.bad{background:#fee2e2;color:#b91c1c;border-color:#fca5a5}
+html[data-theme="light"] .trnBadge.warn{background:#fef3c7;color:#92400e;border-color:#fcd34d}
+html[data-theme="light"] .trnBadge.ok{background:#dcfce7;color:#166534;border-color:#86efac}
+html[data-theme="light"] .trnBadge.na{background:#f1f5f9;color:#475569;border-color:#cbd5e1}
+.trnSub{display:block;font-size:10px;opacity:.78;margin-top:2px}
+.trnNaRow{display:flex;gap:8px;align-items:center}
+.trnNaRow input[type="date"]{flex:1}
+</style>
     </head>
     <body>
         <div id="login" class="loginWrap">
@@ -550,6 +563,7 @@ html[data-theme="light"] .confirmbox{background:#fff;color:#17263d;border-color:
                 <p class="muted">Electric shop capabilities</p>
                 <button class="nav" data-view="dashboard">▦ Dashboard</button>
                 <button class="nav" data-view="alerts">⚠ Expiry alerts</button>
+                <button class="nav" data-view="training">🎓 Training Control</button>
                 <button class="nav" data-view="mine">▣ My Assigned Folders</button>
                 <button class="nav supervisoronly" data-view="supervisor">👁 Supervisor Panel</button>
                 <button class="nav adminonly" data-view="approvals">✓ Status Approvals</button>
@@ -593,6 +607,17 @@ html[data-theme="light"] .confirmbox{background:#fff;color:#17263d;border-color:
                 <div class="modalfoot">
                     <button type="button" class="btn secondary" id="confirmNo">Cancel</button>
                     <button type="button" class="btn" id="confirmYes">Confirm</button>
+                </div>
+            </div>
+        </div>
+        <div class="modalbg" id="trnModalBg">
+            <div class="modal" style="max-width:780px">
+                <h3 id="trnModalTitle">Edit Training Record</h3>
+                <div class="fields" id="trnModalBody"></div>
+                <div class="actions">
+                    <button class="btn red hidden" id="trnDeleteBtn">Delete</button>
+                    <button class="btn secondary" id="trnCancelBtn">Cancel</button>
+                    <button class="btn" id="trnSaveBtn">Save</button>
                 </div>
             </div>
         </div>
@@ -642,7 +667,7 @@ html[data-theme="light"] .confirmbox{background:#fff;color:#17263d;border-color:
               , idx = (s, n) => s.headers.findIndex(h => String(h).toUpperCase().replace(/[^A-Z0-9]/g, '') === n.toUpperCase().replace(/[^A-Z0-9]/g, ''));
             const foundIdx = s => { const a = idx(s, 'FOUND ON CAPABILITIES'); return a >= 0 ? a : idx(s, 'FOUND ON SHEETS'); };
             const sheetLabel = n => n === 'FILL SHEET' ? 'Fill All' : n;
-            const viewTitle = v => v === 'mine' ? 'Mine' : v === 'supervisor' ? 'Supervisor Panel' : sheetLabel(v);
+            const viewTitle = v => v === 'mine' ? 'Mine' : v === 'supervisor' ? 'Supervisor Panel' : v === 'training' ? 'Training Control' : sheetLabel(v);
             const fmtTime = iso => { if (!iso) return '—'; const d = new Date(iso); return isNaN(d) ? String(iso) : d.toLocaleString([], { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }); };
             function showToast(msg, isErr=false) {
                 const wrap = $('toastWrap');
@@ -1071,6 +1096,7 @@ html[data-theme="light"] .confirmbox{background:#fff;color:#17263d;border-color:
                 if(Number.isInteger(cfg.alerts?.days))alertDays=cfg.alerts.days;
                 if(cfg.roleVisibility?.roles)roleVisibility=cfg.roleVisibility.roles;
                 if(cfg.roleColumnAccess?.roles)roleColumnAccess=cfg.roleColumnAccess.roles;
+                if(cfg.training&&Array.isArray(cfg.training.courses)&&Array.isArray(cfg.training.auth))trainingData={courses:cfg.training.courses,auth:cfg.training.auth,emails:cfg.training.emails||{}};
                 for (const s of Object.values(db))
                     s.rows.forEach(r => compute(s, r));
                 await Promise.all([
@@ -1717,9 +1743,242 @@ function pendingCount(){return approvalItems.filter(x=>x.state==='pending').leng
             }
             function statusBars(name){const sh=db[name];if(!sh)return '';return ['STATUS 1','STATUS 2'].map(field=>{const j=idx(sh,field);if(j<0)return '';const counts={};for(const r of sh.rows){const v=String(r[j]??'').trim()||'(Blank)';counts[v]=(counts[v]||0)+1}return `<h3>${esc(field)}</h3>`+Object.entries(counts).sort((a,b)=>b[1]-a[1]).map(([label,n])=>`<div class="bar" data-dash-sheet="${esc(name)}" data-dash-col="${esc(field)}" data-dash-val="${esc(label)}" title="Click to view matching rows"><span>${esc(label)}</span><div class="track"><div class="fill" style="width:${sh.rows.length ? 100 * n / sh.rows.length : 0}%"></div></div><b>${n}</b></div>`).join('')}).join('')}
             function newSettings(){if(me.role!=='admin')return;$('view').innerHTML=`<div class="grid"><div class="card"><div class="head">Dashboard sheets</div><div class="body">${activeSheets().map(n=>`<label style="display:block;margin:8px"><input type="checkbox" class="dashCheck" value="${esc(n)}" ${dashboardSheets.includes(n)?'checked':''}> ${esc(sheetLabel(n))}</label>`).join('')}<button class="btn" id="dashSave">Save dashboard</button></div></div><div class="card"><div class="head">Fill All Page</div><div class="body"><p class="muted" style="margin-top:0">Fill All is hidden by default because cross-capability sync is active. Enable it here if you want to view Fill All.</p><label style="display:block;margin:8px 0"><input type="checkbox" id="showFillAllCheck" ${showFillAll?'checked':''}> Show Fill All page</label><button class="btn" id="fillAllVisSave">Save</button></div></div><div class="card"><div class="head">Expiry settings</div><div class="body"><label>Alert days <input class="field" id="alertDaysInput" type="number" min="0" max="3650" value="${alertDays}"></label><button class="btn" id="alertSave">Save</button></div></div><div class="card"><div class="head">Session timeout</div><div class="body"><p class="muted" style="margin-top:0">Automatically log out inactive users after this many minutes.</p><label>Timeout (minutes) <input class="field" id="sessionTimeoutInput" type="number" min="1" max="1440" value="${sessionTimeoutMinutes}"></label><button class="btn" id="sessionTimeoutSave">Save</button></div></div><div class="card"><div class="head">Competency validity</div><div class="body"><input class="field" id="yearsInput" type="number" min="1" max="20" value="${years}"><button class="btn" id="yearsSave">Save</button></div></div><div class="card"><div class="head">Tracking columns & Cross-Capability Sync</div><div class="body"><div class="tools"><button class="btn" id="migrate">Add missing columns to all sheets</button><button class="btn secondary" id="syncAllCapsBtn">Sync all existing columns across capabilities</button></div><p class="muted" style="margin:6px 0 0">Future edits automatically sync all columns by MATCH KEY. Use the sync button above to align existing columns across capabilities right now.</p></div></div><div class="card"><div class="head">Column Manager</div><div class="body"><div class="tools"><select class="field" id="colSheet"><option value="__ALL__">All Capabilities</option>${activeSheets().map(n=>`<option value="${esc(n)}">${esc(sheetLabel(n))}</option>`).join('')}</select><select class="field" id="colChoice"></select><input class="field" id="colName" placeholder="Column name"></div><div class="tools"><select class="field" id="colType"><option value="text">Type: Text</option><option value="date">Type: Date (date picker)</option></select><input class="field" id="colDuration" type="number" min="0" max="3650" placeholder="Countdown duration (0 = none)" style="width:205px"><select class="field" id="colUnit"><option value="years">Years</option><option value="months">Months</option><option value="days">Days</option></select><input class="field" id="colCountdownName" placeholder="Countdown column (auto if blank)"></div><div class="tools"><button class="btn" id="colAdd">Add</button><button class="btn secondary" id="colSaveConfig">Save type & countdown</button><button class="btn secondary" id="colRename">Rename</button><button class="btn red" id="colRemove">Remove</button></div></div></div><div class="card"><div class="head">Roles & Permissions · Visible pages</div><div class="body">${['viewer','editor','supervisor'].map(role=>`<fieldset><legend>${role}</legend>${['dashboard','alerts','mine','supervisor','FAA','ECAA','EASA','GACA','FILL SHEET'].map(page=>`<label style="display:inline-block;margin:8px"><input class="roleCheck" data-role="${role}" value="${esc(page)}" type="checkbox" ${(roleVisibility[role]||[]).includes(page)?'checked':''}>${esc(viewTitle(page))}</label>`).join('')}</fieldset>`).join('')}<button class="btn" id="rolesSave">Save permissions</button></div></div><div class="card"><div class="head">Roles & Permissions · Column modification access</div><div class="body"><p class="muted" style="margin-top:0">Select which columns viewers and editors are allowed to modify.</p>${['viewer','editor','supervisor'].map(role=>`<fieldset><legend>${role}</legend>${[...new Set(activeSheets().flatMap(n=>db[n].headers))].map(col=>`<label style="display:inline-block;margin:8px"><input class="colAccessCheck" data-role="${role}" value="${esc(col)}" type="checkbox" ${(roleColumnAccess[role]||[]).includes(col)?'checked':''}>${esc(col)}</label>`).join('')}</fieldset>`).join('')}<button class="btn" id="colAccessSave" style="margin-top:8px">Save column access</button></div></div><div class="card"><div class="head">Find Same ATA / CMM List</div><div class="body"><p class="muted" style="margin-top:0">Find all rows sharing the same ATA / CMM reference so you can edit or remove rows individually or in bulk.</p><div class="tools"><select class="field" id="sameAtaSheet">${activeSheets().map(n=>`<option value="${esc(n)}" ${n==='FILL SHEET'?'selected':''}>${esc(sheetLabel(n))}</option>`).join('')}</select><button class="btn" id="findSameAtaBtn">Find Same ATA List</button></div></div></div><div class="card"><div class="head">Backup JSON</div><div class="body"><p class="muted" style="margin-top:0">Download a full JSON backup of all capability sheets, settings, user profiles, and status approval history.</p><div class="tools"><button class="btn" id="backupJsonBtn">Download Backup JSON</button><button class="btn secondary" id="restoreJsonBtn">Restore Backup JSON</button><input type="file" id="restoreJsonFile" accept=".json,application/json" style="display:none"></div></div></div></div>`;$('fillAllVisSave').onclick=()=>withLoading('Saving Fill All visibility...',async()=>{try{await api('settings',{showFillAll:$('showFillAllCheck').checked});await load();view='settings';render();showToast('Saved')}catch(e){showToast(e.message,true)}});$('dashSave').onclick=async()=>{const chosen=[...document.querySelectorAll('.dashCheck:checked')].map(x=>x.value);if(!chosen.length)return showToast('Select a capability');await withLoading('Saving dashboard settings...',async()=>{await setDoc(doc(firestore,'folderController_settings','dashboard'),{sheets:chosen});dashboardSheets=chosen});showToast('Saved')};$('sessionTimeoutSave').onclick=async()=>{const n=+$('sessionTimeoutInput').value;if(!Number.isInteger(n)||n<1||n>1440)return showToast('Enter 1 to 1440 minutes',true);await withLoading('Saving session timeout...',async()=>{try{await api('settings',{sessionTimeoutMinutes:n});sessionTimeoutMinutes=n;touchActivity(true);showToast('Saved')}catch(e){showToast(e.message,true)}})};$('alertSave').onclick=async()=>{const n=+$('alertDaysInput').value;if(!Number.isInteger(n)||n<0||n>3650)return showToast('Invalid days');await withLoading('Saving expiry settings...',async()=>{await setDoc(doc(firestore,'folderController_settings','alerts'),{days:n});alertDays=n});showToast('Saved')};$('yearsSave').onclick=()=>withLoading('Saving validity years...',async()=>{try{await api('settings',{years:+$('yearsInput').value});await load()}catch(e){showToast(e.message)}});$('migrate').onclick=()=>migrateColumns().catch(e=>showToast(e.message));$('syncAllCapsBtn').onclick=()=>syncAllCapabilities().catch(e=>showToast(e.message,true));const colTargets=()=>{const v=$('colSheet').value;return v==='__ALL__'?SHEETS.filter(n=>db[n]):(db[v]?[v]:[])};const syncColInputs=()=>{const h=$('colChoice').value||'';const cfg=columnConfig[h]||{};const isD=cfg.type?cfg.type==='date':isDateCol(h);$('colType').value=isD?'date':'text';$('colDuration').value=cfg.duration??'';$('colUnit').value=cfg.unit||'years';$('colCountdownName').value=cfg.countdownCol||'';const showD=$('colType').value==='date';$('colDuration').disabled=!showD;$('colUnit').disabled=!showD;$('colCountdownName').disabled=!showD};const populate=()=>{const hdrs=$('colSheet').value==='__ALL__'?[...new Set(SHEETS.filter(n=>db[n]).flatMap(n=>db[n].headers))]:(db[$('colSheet').value]?.headers||[]);$('colChoice').innerHTML=hdrs.map(h=>`<option value="${esc(h)}">${esc(h)}</option>`).join('');syncColInputs()};$('colSheet').onchange=populate;$('colChoice').onchange=syncColInputs;$('colType').onchange=()=>{const showD=$('colType').value==='date';$('colDuration').disabled=!showD;$('colUnit').disabled=!showD;$('colCountdownName').disabled=!showD};populate();async function columnAction(action){const sheetVal=$('colSheet').value,isAll=sheetVal==='__ALL__',targets=colTargets(),oldName=$('colChoice').value||'',n=$('colName').value.trim(),type=$('colType').value,dur=+$('colDuration').value||0,unit=$('colUnit').value||'years',cdName=$('colCountdownName').value.trim(),dirty=new Set();if(!targets.length)return;if(action==='config'){if(!oldName||COUNT_FIELD(oldName))return showToast('Select a non-countdown column');const nextCfg={type};if(type==='date'&&dur>0){const cd=cdName||`${oldName} COUNTDOWN`;nextCfg.duration=dur;nextCfg.unit=unit;nextCfg.countdownCol=cd;for(const sName of targets){const sh=db[sName];if(idx(sh,oldName)>=0&&idx(sh,cd)<0){sh.headers.push(cd);sh.rows.forEach(r=>r.push(''));dirty.add(sName)}}}columnConfig[oldName]=nextCfg;await withLoading('Saving column configuration...',async()=>{await setDoc(doc(firestore,'folderController_settings','columnConfig'),{columns:columnConfig});for(const sName of dirty)await saveWhole(sName,db[sName]);await load();view='settings';render()});return}if(action!=='remove'&&!n)return showToast('Enter column name');if(action==='add'){const nextCfg={type};if(type==='date'&&dur>0){const cd=cdName||`${n} COUNTDOWN`;nextCfg.duration=dur;nextCfg.unit=unit;nextCfg.countdownCol=cd}for(const sName of targets){const sh=db[sName];if(idx(sh,n)<0){sh.headers.push(n);sh.rows.forEach(r=>r.push(''));if(nextCfg.countdownCol&&idx(sh,nextCfg.countdownCol)<0){sh.headers.push(nextCfg.countdownCol);sh.rows.forEach(r=>r.push(''))}dirty.add(sName)}}if(!dirty.size)return showToast(isAll?'Already exists on all capabilities':'Already exists');columnConfig[n]=nextCfg}else{if(!oldName)return showToast('Select a column');const isProt=targets.some(sName=>{const sh=db[sName],ci=idx(sh,oldName);return ci>=0&&(ci===sh.ataCol||ci===sh.partCol||COUNT_FIELD(oldName))});if(isProt)return showToast('Protected column');if(action==='rename'&&targets.some(sName=>idx(db[sName],oldName)>=0&&idx(db[sName],n)>=0))return showToast(isAll?`${n} already exists on one or more capabilities`:'Already exists');if(!await askConfirm(`${action==='rename'?`Rename ${oldName} to ${n}`:`Remove ${oldName}`}${isAll?' across all capabilities':''}?`))return;if(action==='rename'){for(const sName of targets){const sh=db[sName],ci=idx(sh,oldName);if(ci>=0){sh.headers[ci]=n;dirty.add(sName)}}if(columnConfig[oldName]){columnConfig[n]=columnConfig[oldName];delete columnConfig[oldName]}}else{for(const sName of targets){const sh=db[sName],ci=idx(sh,oldName);if(ci>=0){sh.headers.splice(ci,1);sh.rows.forEach(r=>r.splice(ci,1));if(sh.ataCol>ci)sh.ataCol--;if(sh.partCol>ci)sh.partCol--;dirty.add(sName)}}if(isAll||!SHEETS.some(sName=>db[sName]&&idx(db[sName],oldName)>=0))delete columnConfig[oldName]}}await withLoading('Updating columns...',async()=>{await setDoc(doc(firestore,'folderController_settings','columnConfig'),{columns:columnConfig});for(const sName of dirty)await saveWhole(sName,db[sName]);await load();view='settings';render()})}$('colAdd').onclick=()=>columnAction('add').catch(e=>showToast(e.message));$('colSaveConfig').onclick=()=>columnAction('config').catch(e=>showToast(e.message));$('findSameAtaBtn').onclick=()=>{sameAtaSheet=$('sameAtaSheet').value;sameAtaSelected.clear();view='sameata';render()};$('colRename').onclick=()=>columnAction('rename').catch(e=>showToast(e.message));$('colRemove').onclick=()=>columnAction('remove').catch(e=>showToast(e.message));$('rolesSave').onclick=()=>withLoading('Saving permissions...',async()=>{const roles={};for(const role of ['viewer','editor','supervisor'])roles[role]=[...document.querySelectorAll(`.roleCheck[data-role="${role}"]:checked`)].map(x=>x.value);await setDoc(doc(firestore,'folderController_settings','roleVisibility'),{roles});roleVisibility=roles;showToast('Saved')});$('colAccessSave').onclick=()=>withLoading('Saving column permissions...',async()=>{const roles={};for(const role of ['viewer','editor','supervisor'])roles[role]=[...document.querySelectorAll(`.colAccessCheck[data-role="${role}"]:checked`)].map(x=>x.value);await setDoc(doc(firestore,'folderController_settings','roleColumnAccess'),{roles});roleColumnAccess=roles;showToast('Saved')});$('backupJsonBtn').onclick=()=>withLoading('Creating backup JSON...',async()=>{const [state,usersRes,approvalsSnap]=await Promise.all([api('state'),api('users'),getDocs(approvalCollection())]);const backup={exportedAt:new Date().toISOString(),exportedBy:{employeeId:me.employeeId,name:me.name},settings:{years,dashboardSheets,alertDays,roleVisibility,roleColumnAccess,columnConfig},sheets:state.sheets,profiles:usersRes.users,statusApprovals:approvalsSnap.docs.map(d=>({id:d.id,...d.data()}))};const blob=new Blob([JSON.stringify(backup,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=`folder-controller-backup-${new Date().toISOString().slice(0,10)}.json`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}).catch(e=>showToast(e.message,true));$('restoreJsonBtn').onclick=()=>$('restoreJsonFile').click();$('restoreJsonFile').onchange=async e=>{const file=e.target.files?.[0];e.target.value='';if(!file)return;try{const data=JSON.parse(await file.text());if(!data||typeof data.sheets!=='object')throw Error('Invalid backup JSON: missing sheets');const validSheets=Object.keys(data.sheets).filter(k=>['FAA','ECAA','EASA','GACA','FILL SHEET'].includes(k));if(!validSheets.length)throw Error('No valid capability sheets found in backup');const summary=validSheets.map(k=>`${sheetLabel(k)}: ${(data.sheets[k].rows||[]).length}`).join(', ');if(!(await askConfirm(`Restore ${validSheets.length} capabilities (${summary}) and settings from backup${data.exportedAt?' ('+data.exportedAt.slice(0,10)+')':''}? Existing sheet data will be overwritten.`)))return;await withLoading('Restoring backup JSON...',async()=>{for(const k of validSheets)await saveWhole(k,unpackSheet(data.sheets[k]));const st=data.settings||{};if(st.years)await setDoc(doc(firestore,'folderController_settings','global'),{years:st.years});if(Array.isArray(st.dashboardSheets))await setDoc(doc(firestore,'folderController_settings','dashboard'),{sheets:st.dashboardSheets});if(Number.isInteger(st.alertDays))await setDoc(doc(firestore,'folderController_settings','alerts'),{days:st.alertDays});if(st.roleVisibility)await setDoc(doc(firestore,'folderController_settings','roleVisibility'),{roles:st.roleVisibility});if(st.roleColumnAccess)await setDoc(doc(firestore,'folderController_settings','roleColumnAccess'),{roles:st.roleColumnAccess});if(st.columnConfig)await setDoc(doc(firestore,'folderController_settings','columnConfig'),{columns:st.columnConfig});await load();view='settings';render()});showToast('Backup restored successfully')}catch(err){showToast(err.message,true)}};}
-            function render() {if(me&&me.forceChange)view='password';if(view==='FILL SHEET'&&!showFillAll)view='dashboard';
-                if(me&&me.role!=='admin'&&view!=='password'&&!(roleVisibility[me.role]||[]).includes(view))view='mine';
-                if (!db[view] && !['dashboard', 'alerts',  'settings', 'users', 'password', 'mine', 'approvals', 'supervisor', 'sameata'].includes(view))
+            const TRAINING_COURSES=[
+  ['FAA Regulation (AR)',730],['Human Factor (HF)',730],['Aviation Legislation (AL)',730],
+  ['M.O.E',730],['MPM',730],['FTS for Operational Personnel',730],
+  ['RSM & QCM for Operational Personnel',730],['ESDS',0],['ECARAS',730],
+  ['MCM Initial Training',730],['SMS for Operational Personnel',730],['ACE',0],
+  ['EWIS',730],['FTS',730],['DG',730],['Aircraft Inspection',730],['COMPETENCE ASSESSMENT',730]
+];
+const TRAINING_AUTH_COLS=[
+  ['Technician Authorization',730],['Competence Assessment',730],
+  ['Eye Examination',365],['Inspector Proficiency',365],
+  ['Competence Assessment (Legacy)',730],['Technician Auth Certificate',730],
+  ['Certifying Staff Authorization',730]
+];
+const TRAINING_SEED={"courses":[{"employeeId":"11690","name":"HAILU SIME","dates":{"FAA Regulation (AR)":"2025-11-21","Human Factor (HF)":"2025-07-15","Aviation Legislation (AL)":"2025-06-18","M.O.E":"2026-05-12","MPM":"2026-05-11","RSM & QCM for Operational Personnel":"2026-05-11","ESDS":"2020-09-21","ECARAS":"2026-05-11","MCM Initial Training":"2026-05-12","SMS for Operational Personnel":"2026-12-31","ACE":"2025-06-13","EWIS":"2025-08-08","FTS":"2025-08-12","DG":"2025-07-18","Aircraft Inspection":"2026-05-12"}},{"employeeId":"19424","name":"MENGISTU YIGZAW","dates":{"FAA Regulation (AR)":"2026-09-07","Human Factor (HF)":"2025-07-11","Aviation Legislation (AL)":"2026-09-21","M.O.E":"2025-06-16","MPM":"2026-05-06","FTS for Operational Personnel":"2021-02-03","RSM & QCM for Operational Personnel":"2026-05-06","ESDS":"2020-10-13","ECARAS":"2026-05-08","MCM Initial Training":"2026-05-08","SMS for Operational Personnel":"2026-12-31","ACE":"2016-12-30","EWIS":"2026-05-06","FTS":"2026-05-06","DG":"2025-11-21","Aircraft Inspection":"2026-05-12"}},{"employeeId":"19910","name":"WENDWESEN WORKU","dates":{"FAA Regulation (AR)":"2025-06-10","Human Factor (HF)":"2025-10-22","Aviation Legislation (AL)":"2025-05-23","M.O.E":"2025-06-10","MPM":"2025-05-29","RSM & QCM for Operational Personnel":"2025-06-24","ESDS":"2023-09-25","ECARAS":"2025-05-23","MCM Initial Training":"2025-07-30","SMS for Operational Personnel":"2025-08-15","ACE":"2023-09-25","EWIS":"2026-04-29","FTS":"2026-04-29","DG":"2025-09-06","Aircraft Inspection":"2026-05-12"}},{"employeeId":"22673","name":"TAYE MEKONNEN","dates":{"FAA Regulation (AR)":"2026-09-07","Human Factor (HF)":"2025-07-11","Aviation Legislation (AL)":"2025-06-20","M.O.E":"2025-06-16","MPM":"2026-05-08","FTS for Operational Personnel":"2021-02-03","RSM & QCM for Operational Personnel":"2025-05-21","ESDS":"2019-06-03","ECARAS":"2026-05-08","MCM Initial Training":"2026-07-29","SMS for Operational Personnel":"2025-08-15","ACE":"2017-05-29","EWIS":"2026-05-06","FTS":"2026-05-08","DG":"2025-09-05","Aircraft Inspection":"2025-10-10"}},{"employeeId":"27067","name":"MELESE SISAY","dates":{"FAA Regulation (AR)":"2025-04-29","Human Factor (HF)":"2025-08-20","Aviation Legislation (AL)":"2025-06-26","M.O.E":"2025-06-16","MPM":"2025-04-29","FTS for Operational Personnel":"2021-08-18","RSM & QCM for Operational Personnel":"2025-04-25","ESDS":"2019-07-24","ECARAS":"2025-09-26","MCM Initial Training":"2026-04-14","SMS for Operational Personnel":"2025-08-23","ACE":"2018-01-04","EWIS":"2026-04-14","FTS":"2026-04-14","DG":"2025-09-06","Aircraft Inspection":"2025-04-11"}},{"employeeId":"29573","name":"MHRETU DEJENE","dates":{"FAA Regulation (AR)":"2025-04-22","Human Factor (HF)":"2025-07-11","Aviation Legislation (AL)":"2025-06-17","M.O.E":"2025-06-16","MPM":"2025-08-11","FTS for Operational Personnel":"2021-12-15","RSM & QCM for Operational Personnel":"2025-04-22","ESDS":"2020-01-08","ECARAS":"2026-05-08","MCM Initial Training":"2026-05-08","SMS for Operational Personnel":"2025-08-11","ACE":"2020-01-09","EWIS":"2026-04-13","FTS":"2026-03-06","DG":"2025-09-05","Aircraft Inspection":"2026-04-14"}},{"employeeId":"29582","name":"BERUK GELETU","dates":{"FAA Regulation (AR)":"2025-04-22","Human Factor (HF)":"2025-10-22","Aviation Legislation (AL)":"2025-06-17","M.O.E":"2025-06-16","MPM":"2025-08-06","FTS for Operational Personnel":"2021-12-15","RSM & QCM for Operational Personnel":"2025-04-23","ESDS":"2024-08-19","ECARAS":"2025-04-23","MCM Initial Training":"2026-05-12","SMS for Operational Personnel":"2025-08-07","ACE":"2020-01-10","EWIS":"2026-04-20","FTS":"2026-05-11","DG":"2025-09-12","Aircraft Inspection":"2026-05-12"}},{"employeeId":"34938","name":"TIBEBU SOLOMON","dates":{"FAA Regulation (AR)":"2026-01-30","Human Factor (HF)":"2026-03-31","Aviation Legislation (AL)":"2026-01-30","M.O.E":"2026-01-14","MPM":"2026-01-30","FTS for Operational Personnel":"N/A","RSM & QCM for Operational Personnel":"2026-01-14","ESDS":"2024-04-01","ECARAS":"2026-02-06","MCM Initial Training":"2026-01-30","SMS for Operational Personnel":"2025-08-23","ACE":"2024-03-18","EWIS":"2026-08-05","FTS":"2026-01-30","DG":"2026-08-05","Aircraft Inspection":"N/A"}},{"employeeId":"34943","name":"TIRUYE MENGISTU","dates":{"FAA Regulation (AR)":"2026-02-17","Human Factor (HF)":"2026-03-30","Aviation Legislation (AL)":"2026-02-11","M.O.E":"2026-01-15","MPM":"2026-02-19","FTS for Operational Personnel":"N/A","RSM & QCM for Operational Personnel":"2026-01-14","ESDS":"2024-04-04","ECARAS":"2026-02-10","MCM Initial Training":"2025-12-24","SMS for Operational Personnel":"2025-08-23","ACE":"2024-03-12","EWIS":"2026-08-04","FTS":"2026-08-04","DG":"2025-09-05","Aircraft Inspection":"N/A"}},{"employeeId":"34947","name":"EDOM ALENE","dates":{"FAA Regulation (AR)":"2026-01-08","Human Factor (HF)":"2026-03-31","Aviation Legislation (AL)":"2026-01-30","M.O.E":"2026-01-12","MPM":"2026-01-14","FTS for Operational Personnel":"N/A","RSM & QCM for Operational Personnel":"2026-01-12","ESDS":"2024-04-04","ECARAS":"2026-01-05","MCM Initial Training":"2026-01-05","SMS for Operational Personnel":"2026-01-30","ACE":"2024-03-12","EWIS":"2026-06-11","FTS":"2026-06-11","DG":"2025-12-17","Aircraft Inspection":"N/A"}},{"employeeId":"34950","name":"ERMIYAS YESHAMBEL","dates":{"FAA Regulation (AR)":"2026-02-10","Human Factor (HF)":"2026-03-31","Aviation Legislation (AL)":"2026-02-10","M.O.E":"2026-01-09","MPM":"2026-01-09","FTS for Operational Personnel":"N/A","RSM & QCM for Operational Personnel":"2026-02-10","ESDS":"2024-04-04","ECARAS":"2026-02-10","MCM Initial Training":"2026-01-15","SMS for Operational Personnel":"2025-08-18","ACE":"2024-03-15","EWIS":"2026-07-30","FTS":"2026-07-27","DG":"2026-07-27","Aircraft Inspection":"N/A"}},{"employeeId":"34951","name":"SELAM ANTENANIE","dates":{"FAA Regulation (AR)":"2026-02-17","Human Factor (HF)":"2026-03-30","Aviation Legislation (AL)":"2026-02-11","M.O.E":"2026-01-15","MPM":"2026-02-18","FTS for Operational Personnel":"N/A","RSM & QCM for Operational Personnel":"2026-01-15","ESDS":"2024-04-04","ECARAS":"2026-02-11","MCM Initial Training":"2025-11-20","SMS for Operational Personnel":"2025-08-26","ACE":"2024-03-12","EWIS":"2026-07-31","FTS":"2026-07-31","DG":"2025-09-05","Aircraft Inspection":"N/A"}},{"employeeId":"34956","name":"ABDI GELETA","dates":{"FAA Regulation (AR)":"2026-01-05","Human Factor (HF)":"2026-03-31","Aviation Legislation (AL)":"2026-01-08","M.O.E":"2026-01-09","MPM":"2026-01-09","FTS for Operational Personnel":"N/A","RSM & QCM for Operational Personnel":"2026-01-08","ESDS":"2024-04-04","ECARAS":"2026-01-05","MCM Initial Training":"2025-11-20","SMS for Operational Personnel":"2025-12-01","ACE":"2024-03-12","EWIS":"2026-04-09","FTS":"2026-06-23","DG":"2025-09-05","Aircraft Inspection":"N/A"}},{"employeeId":"34958","name":"ZINABU LAEBO","dates":{"FAA Regulation (AR)":"2026-02-13","Human Factor (HF)":"2026-03-31","Aviation Legislation (AL)":"2026-01-15","M.O.E":"2026-01-15","MPM":"2026-02-06","FTS for Operational Personnel":"N/A","RSM & QCM for Operational Personnel":"2026-01-20","ESDS":"2024-08-28","ECARAS":"2026-02-04","MCM Initial Training":"2026-02-05","SMS for Operational Personnel":"2026-02-12","ACE":"2024-08-28","EWIS":"2026-04-20","FTS":"2026-08-10","DG":"2025-12-17","Aircraft Inspection":"N/A"}},{"employeeId":"37716","name":"HENOK BELAY","dates":{"FAA Regulation (AR)":"2025-09-23","Human Factor (HF)":"2025-09-20","Aviation Legislation (AL)":"2025-08-22","M.O.E":"2025-08-01","MPM":"2025-08-01","RSM & QCM for Operational Personnel":"2025-08-08","ESDS":"2025-08-06","ECARAS":"2025-09-05","MCM Initial Training":"2025-08-16","SMS for Operational Personnel":"2025-08-05","ACE":"2025-07-28","EWIS":"2025-08-14","FTS":"2025-08-05","DG":"2025-08-22","Aircraft Inspection":"N/A"}},{"employeeId":"37717","name":"ANATOLE HIRPHA","dates":{"FAA Regulation (AR)":"2025-10-02","Human Factor (HF)":"2025-08-18","Aviation Legislation (AL)":"2025-08-22","M.O.E":"2025-07-31","MPM":"2025-08-01","RSM & QCM for Operational Personnel":"2025-08-04","ESDS":"2025-08-06","ECARAS":"2025-09-10","MCM Initial Training":"2025-07-25","SMS for Operational Personnel":"2025-08-05","ACE":"2025-09-28","EWIS":"2025-08-20","FTS":"2025-08-05","DG":"2025-08-22","Aircraft Inspection":"N/A"}},{"employeeId":"38162","name":"NATNAEL NIGUS","dates":{"FAA Regulation (AR)":"2025-03-07","Human Factor (HF)":"2025-08-18","Aviation Legislation (AL)":"2026-12-02","M.O.E":"2025-07-31","MPM":"2025-07-31","RSM & QCM for Operational Personnel":"2025-08-04","ESDS":"2025-08-06","ECARAS":"2026-12-02","MCM Initial Training":"2025-07-30","SMS for Operational Personnel":"2025-08-05","ACE":"2025-08-06","EWIS":"2025-08-20","FTS":"2025-08-05","DG":"2025-08-22","Aircraft Inspection":"N/A"}},{"employeeId":"38163","name":"MAMO TSEGAYE","dates":{"FAA Regulation (AR)":"2025-03-07","Human Factor (HF)":"2025-08-18","Aviation Legislation (AL)":"2026-12-02","M.O.E":"2025-07-31","MPM":"2025-08-01","RSM & QCM for Operational Personnel":"2025-08-04","ESDS":"2025-08-06","ECARAS":"2026-12-02","MCM Initial Training":"2025-08-01","SMS for Operational Personnel":"2025-08-04","ACE":"2025-08-11","EWIS":"2025-08-20","FTS":"2025-08-05","DG":"2025-08-22","Aircraft Inspection":"N/A"}},{"employeeId":"38164","name":"ESMAEL HAJI","dates":{"FAA Regulation (AR)":"2025-03-07","Human Factor (HF)":"2025-08-18","Aviation Legislation (AL)":"2026-12-03","M.O.E":"2025-07-31","MPM":"2025-08-01","RSM & QCM for Operational Personnel":"2025-08-04","ESDS":"2025-08-06","ECARAS":"2026-12-02","MCM Initial Training":"2025-08-01","SMS for Operational Personnel":"2025-08-04","ACE":"2025-08-05","EWIS":"2025-08-26","FTS":"2025-08-05","DG":"2025-08-22","Aircraft Inspection":"N/A"}},{"employeeId":"38165","name":"MINTESNOT DAWIT","dates":{"FAA Regulation (AR)":"2025-03-07","Human Factor (HF)":"2025-08-18","Aviation Legislation (AL)":"2026-12-03","M.O.E":"2025-07-31","MPM":"2025-08-01","RSM & QCM for Operational Personnel":"2025-08-04","ESDS":"2025-08-06","ECARAS":"2026-12-03","MCM Initial Training":"2025-08-20","SMS for Operational Personnel":"2025-08-05","ACE":"2025-08-11","EWIS":"2025-08-26","FTS":"2025-08-05","DG":"2025-08-22","Aircraft Inspection":"N/A"}},{"employeeId":"38166","name":"ABINET ANJA","dates":{"FAA Regulation (AR)":"2025-09-09","Human Factor (HF)":"2025-09-26","Aviation Legislation (AL)":"2025-08-22","M.O.E":"2025-07-31","MPM":"2025-08-01","RSM & QCM for Operational Personnel":"2025-08-04","ESDS":"2025-08-04","ECARAS":"2025-09-08","MCM Initial Training":"2025-07-30","SMS for Operational Personnel":"2025-08-04","ACE":"2025-08-05","EWIS":"2025-08-15","FTS":"2025-08-04","DG":"2025-08-22","Aircraft Inspection":"N/A"}},{"employeeId":"38167","name":"ELIYAS AMENE","dates":{"FAA Regulation (AR)":"2025-09-09","Human Factor (HF)":"2025-09-23","Aviation Legislation (AL)":"2025-08-22","M.O.E":"2025-07-31","MPM":"2025-08-01","RSM & QCM for Operational Personnel":"2025-08-04","ESDS":"2025-08-04","ECARAS":"2025-09-08","MCM Initial Training":"2025-08-01","SMS for Operational Personnel":"2025-08-04","ACE":"2025-08-05","EWIS":"2025-08-15","FTS":"2025-08-05","DG":"2025-08-22","Aircraft Inspection":"N/A"}},{"employeeId":"38726","name":"LEMESSA YALEW","dates":{"FAA Regulation (AR)":"2025-11-26","Human Factor (HF)":"2025-10-13","Aviation Legislation (AL)":"2025-11-19","M.O.E":"2025-11-17","MPM":"2025-11-14","RSM & QCM for Operational Personnel":"2025-11-19","ESDS":"2025-11-14","ECARAS":"2025-11-26","MCM Initial Training":"2025-11-14","SMS for Operational Personnel":"2025-11-17","ACE":"2025-11-14","EWIS":"2025-11-14","FTS":"2025-11-14","DG":"2025-12-17","Aircraft Inspection":"N/A"}},{"employeeId":"38727","name":"MEKONNEN YIGZAW","dates":{"FAA Regulation (AR)":"2025-11-18","Human Factor (HF)":"2025-10-13","Aviation Legislation (AL)":"2025-11-21","M.O.E":"2025-11-15","MPM":"2025-11-14","RSM & QCM for Operational Personnel":"2025-11-18","ESDS":"2025-11-17","ECARAS":"2025-11-26","MCM Initial Training":"2025-12-04","SMS for Operational Personnel":"2025-11-17","ACE":"2025-11-14","EWIS":"2025-11-14","FTS":"2025-11-14","DG":"2025-12-17","Aircraft Inspection":"N/A"}},{"employeeId":"38728","name":"IZEDIN ZAKIR","dates":{"FAA Regulation (AR)":"2025-11-19","Human Factor (HF)":"2025-10-13","Aviation Legislation (AL)":"2025-11-21","M.O.E":"2025-11-17","MPM":"2025-12-19","RSM & QCM for Operational Personnel":"2025-11-19","ESDS":"2025-11-14","ECARAS":"2025-12-08","MCM Initial Training":"2025-11-17","SMS for Operational Personnel":"2025-11-18","ACE":"2025-11-13","EWIS":"2025-11-14","FTS":"2025-11-17","DG":"2025-12-17","Aircraft Inspection":"N/A"}},{"employeeId":"38729","name":"SENA JALETA","dates":{"FAA Regulation (AR)":"2025-11-26","Human Factor (HF)":"2025-10-13","Aviation Legislation (AL)":"2025-12-18","M.O.E":"2025-12-18","MPM":"2025-11-14","RSM & QCM for Operational Personnel":"2025-12-08","ESDS":"2025-11-14","ECARAS":"2025-12-08","MCM Initial Training":"2025-12-19","SMS for Operational Personnel":"2025-11-21","ACE":"2025-11-17","EWIS":"2025-12-18","FTS":"2025-11-14","DG":"2025-12-17","Aircraft Inspection":"N/A"}},{"employeeId":"38730","name":"BALCHA YADETO","dates":{"FAA Regulation (AR)":"2025-11-21","Human Factor (HF)":"2025-10-13","Aviation Legislation (AL)":"2025-11-26","M.O.E":"2025-11-18","MPM":"2025-11-14","RSM & QCM for Operational Personnel":"2025-12-19","ESDS":"2025-11-14","ECARAS":"2025-12-19","MCM Initial Training":"2025-12-04","SMS for Operational Personnel":"2025-11-18","ACE":"2025-11-14","EWIS":"2025-11-14","FTS":"2025-11-14","DG":"2025-12-17","Aircraft Inspection":"N/A"}},{"employeeId":"38731","name":"BEZANEH MELESE","dates":{"FAA Regulation (AR)":"2025-11-19","Human Factor (HF)":"2025-10-13","Aviation Legislation (AL)":"2025-11-21","M.O.E":"2025-11-17","MPM":"2025-11-14","RSM & QCM for Operational Personnel":"2025-11-19","ESDS":"2025-11-14","ECARAS":"2025-11-21","MCM Initial Training":"2025-11-17","SMS for Operational Personnel":"2025-11-18","ACE":"2025-11-14","EWIS":"2025-11-14","FTS":"2025-11-14","DG":"2025-12-17","Aircraft Inspection":"N/A"}},{"employeeId":"38732","name":"MILKESSA TESHOME","dates":{"FAA Regulation (AR)":"2025-11-24","Human Factor (HF)":"2025-10-13","Aviation Legislation (AL)":"2025-11-24","M.O.E":"2025-11-17","MPM":"2025-11-14","RSM & QCM for Operational Personnel":"2025-12-09","ESDS":"2025-11-17","ECARAS":"2025-11-27","MCM Initial Training":"2025-11-18","SMS for Operational Personnel":"2025-11-13","ACE":"2025-11-14","EWIS":"2025-11-14","FTS":"2025-11-17","DG":"2025-12-17","Aircraft Inspection":"N/A"}},{"employeeId":"38733","name":"MITIKU GEREMU","dates":{"FAA Regulation (AR)":"2025-11-24","Human Factor (HF)":"2025-10-13","Aviation Legislation (AL)":"2025-11-21","M.O.E":"2025-11-17","MPM":"2025-11-14","RSM & QCM for Operational Personnel":"2025-12-19","ESDS":"2025-11-13","ECARAS":"2025-11-26","MCM Initial Training":"2025-11-14","SMS for Operational Personnel":"2025-11-21","ACE":"2025-11-14","EWIS":"2025-11-13","FTS":"2025-11-14","DG":"2025-12-17","Aircraft Inspection":"N/A"}},{"employeeId":"38734","name":"ADMASU ANDARGE","dates":{"FAA Regulation (AR)":"2025-11-24","Human Factor (HF)":"2025-10-13","Aviation Legislation (AL)":"2025-11-21","M.O.E":"2025-11-17","MPM":"2025-12-19","RSM & QCM for Operational Personnel":"2025-12-19","ESDS":"2025-11-13","ECARAS":"2025-11-26","MCM Initial Training":"2025-11-14","SMS for Operational Personnel":"2025-11-21","ACE":"2025-11-14","EWIS":"2025-11-13","FTS":"2025-11-14","DG":"2025-12-17","Aircraft Inspection":"N/A"}},{"employeeId":"38735","name":"YIDENEKACHEW GEREMEW","dates":{"FAA Regulation (AR)":"2025-12-19","Human Factor (HF)":"2025-10-13","Aviation Legislation (AL)":"2025-12-19","M.O.E":"2025-12-18","MPM":"2025-12-26","RSM & QCM for Operational Personnel":"2025-12-18","ESDS":"2025-11-13","ECARAS":"2025-12-19","MCM Initial Training":"2025-12-17","SMS for Operational Personnel":"2025-11-12","ACE":"2025-10-30","EWIS":"2025-11-14","FTS":"2025-11-15","DG":"2025-12-17","Aircraft Inspection":"N/A"}},{"employeeId":"38736","name":"BESUFIKAD TESFAYE","dates":{"FAA Regulation (AR)":"2025-11-24","Human Factor (HF)":"2025-10-13","Aviation Legislation (AL)":"2025-11-24","M.O.E":"2025-11-17","MPM":"2025-11-13","RSM & QCM for Operational Personnel":"2025-11-19","ESDS":"2025-11-13","ECARAS":"2025-12-18","MCM Initial Training":"2025-11-14","SMS for Operational Personnel":"2025-11-12","ACE":"2025-11-12","EWIS":"2025-11-13","FTS":"2025-11-14","DG":"2025-12-17","Aircraft Inspection":"N/A"}},{"employeeId":"38737","name":"MIHERETAB TOLESA","dates":{"FAA Regulation (AR)":"2025-11-24","Human Factor (HF)":"2025-10-13","Aviation Legislation (AL)":"2025-11-24","M.O.E":"2025-11-21","MPM":"2025-11-14","RSM & QCM for Operational Personnel":"2025-12-08","ESDS":"2025-11-14","ECARAS":"2025-11-26","MCM Initial Training":"2025-11-21","SMS for Operational Personnel":"2025-11-21","ACE":"2025-11-06","EWIS":"2025-12-18","FTS":"2025-11-14","DG":"2025-12-17","Aircraft Inspection":"N/A"}},{"employeeId":"38738","name":"FISEHA GETU","dates":{"FAA Regulation (AR)":"2025-11-24","Human Factor (HF)":"2025-10-13","Aviation Legislation (AL)":"2025-11-24","M.O.E":"2025-12-18","MPM":"2025-11-17","RSM & QCM for Operational Personnel":"2025-11-19","ESDS":"2025-11-17","ECARAS":"2025-12-18","MCM Initial Training":"2025-11-19","SMS for Operational Personnel":"2025-11-18","ACE":"2025-11-19","EWIS":"2025-12-18","FTS":"2025-11-17","DG":"2025-12-17","Aircraft Inspection":"N/A"}},{"employeeId":"38739","name":"ATLAW YIRGASHEWA","dates":{"FAA Regulation (AR)":"2025-11-24","Human Factor (HF)":"2025-10-13","Aviation Legislation (AL)":"2025-11-24","M.O.E":"2025-11-18","MPM":"2025-11-14","RSM & QCM for Operational Personnel":"2025-11-19","ESDS":"2025-11-13","ECARAS":"2025-12-18","MCM Initial Training":"2025-12-03","SMS for Operational Personnel":"2025-11-12","ACE":"2025-11-12","EWIS":"2025-11-18","FTS":"2025-11-14","DG":"2025-12-17","Aircraft Inspection":"N/A"}},{"employeeId":"38740","name":"DAGIM BELAY","dates":{"FAA Regulation (AR)":"2025-11-24","Human Factor (HF)":"2025-11-14","Aviation Legislation (AL)":"2025-11-26","M.O.E":"2025-11-19","MPM":"2025-11-17","RSM & QCM for Operational Personnel":"2025-12-19","ESDS":"2025-11-18","ECARAS":"2025-11-26","MCM Initial Training":"2025-11-20","SMS for Operational Personnel":"2025-11-21","ACE":"2025-11-17","EWIS":"2025-11-18","FTS":"2025-11-26","DG":"2025-12-17","Aircraft Inspection":"N/A"}},{"employeeId":"16414","name":"YONAS LEMMA","dates":{"FAA Regulation (AR)":"2025-05-21","Human Factor (HF)":"2026-12-25","Aviation Legislation (AL)":"2026-08-28","M.O.E":"2025-05-21","MPM":"2025-05-22","RSM & QCM for Operational Personnel":"2025-05-21","ESDS":"2025-05-23","ECARAS":"2025-05-20","MCM Initial Training":"2025-05-21","SMS for Operational Personnel":"2026-07-27","ACE":"2025-05-20","EWIS":"2025-05-22","FTS":"2025-05-23","DG":"2026-08-14","Aircraft Inspection":"N/A"}}],"auth":[{"employeeId":"11690","name":"HAILU SIME","licenseNo":"MM-2246","licenseIssue":"1997-07-24","licenseExpiry":"2028-07-23","dates":{"Technician Authorization":"N/A","Competence Assessment":"N/A","Eye Examination":"2026-08-18","Inspector Proficiency":"2026-03-11","Certifying Staff Authorization":"2025-09-02"}},{"employeeId":"19424","name":"MENGISTU YIGZAW","licenseNo":"MM-4940","licenseIssue":"2012-11-14","licenseExpiry":"2027-11-13","dates":{"Technician Authorization":"N/A","Competence Assessment":"N/A","Eye Examination":"2026-07-08","Inspector Proficiency":"2026-03-11","Competence Assessment (Legacy)":"2022-11-30","Technician Auth Certificate":"2023-08-07","Certifying Staff Authorization":"2025-05-09"}},{"employeeId":"19910","name":"WENDWESEN WORKU","licenseNo":"MM-5025","licenseIssue":"2013-03-12","licenseExpiry":"2028-03-11","dates":{"Technician Authorization":"2026-11-05","Competence Assessment":"2026-11-04","Eye Examination":"2026-07-03","Inspector Proficiency":"2026-03-11","Competence Assessment (Legacy)":"N/A","Technician Auth Certificate":"N/A","Certifying Staff Authorization":"2025-06-27"}},{"employeeId":"22673","name":"TAYE MEKONNEN","licenseNo":"MM-6387","licenseIssue":"2016-12-20","licenseExpiry":"2027-12-19","dates":{"Technician Authorization":"2026-11-05","Competence Assessment":"2026-11-04","Eye Examination":"2026-07-28","Inspector Proficiency":"2026-03-11","Competence Assessment (Legacy)":"2022-11-30","Technician Auth Certificate":"2023-08-07","Certifying Staff Authorization":"2025-08-21"}},{"employeeId":"27067","name":"MELESE SISAY","licenseNo":"MM-6961","licenseIssue":"2018-08-16","licenseExpiry":"2027-08-12","dates":{"Technician Authorization":"2026-11-05","Competence Assessment":"2026-11-04","Eye Examination":"2026-07-03","Inspector Proficiency":"2026-03-11","Competence Assessment (Legacy)":"2022-11-30","Technician Auth Certificate":"2023-08-07","Certifying Staff Authorization":"2025-07-10"}},{"employeeId":"29573","name":"MHRETU DEJENE","licenseNo":"MM-8074","licenseIssue":"2022-10-01","licenseExpiry":"2031-12-06","dates":{"Technician Authorization":"2026-11-05","Competence Assessment":"2026-11-04","Eye Examination":"2026-06-22","Inspector Proficiency":"2026-03-11","Competence Assessment (Legacy)":"2022-11-30","Technician Auth Certificate":"2023-08-07","Certifying Staff Authorization":"2025-02-06"}},{"employeeId":"29582","name":"BERUK GELETU","licenseNo":"MM-8068","licenseIssue":"2022-10-01","licenseExpiry":"2031-12-06","dates":{"Technician Authorization":"2026-11-05","Competence Assessment":"2026-11-04","Eye Examination":"2026-07-03","Inspector Proficiency":"2026-03-11","Competence Assessment (Legacy)":"2022-11-30","Technician Auth Certificate":"2023-08-07","Certifying Staff Authorization":"2025-11-25"}},{"employeeId":"16414","name":"YONAS LEMMA","licenseNo":"MM7831","licenseIssue":"","licenseExpiry":"2028-06-28","dates":{"Technician Authorization":"2026-10-08","Competence Assessment":"2026-10-08","Eye Examination":"N/A","Inspector Proficiency":"N/A","Certifying Staff Authorization":"N/A"}},{"employeeId":"34938","name":"TIBEBU SOLOMON","licenseNo":"MM-9027","licenseIssue":"2024-05-29","licenseExpiry":"2029-05-28","dates":{"Technician Authorization":"2026-05-07","Competence Assessment":"2026-05-07","Eye Examination":"N/A","Inspector Proficiency":"N/A","Certifying Staff Authorization":"N/A"}},{"employeeId":"34943","name":"TIRUYE MENGISTU","licenseNo":"MM-9015","licenseIssue":"2024-05-23","licenseExpiry":"2029-05-22","dates":{"Technician Authorization":"2026-11-05","Competence Assessment":"2026-11-04","Eye Examination":"N/A","Inspector Proficiency":"N/A","Certifying Staff Authorization":"N/A"}},{"employeeId":"34947","name":"EDOM ALENE","licenseNo":"MM-9028","licenseIssue":"2024-05-29","licenseExpiry":"2029-05-28","dates":{"Technician Authorization":"2026-11-05","Competence Assessment":"2026-11-04","Eye Examination":"N/A","Inspector Proficiency":"N/A","Certifying Staff Authorization":"N/A"}},{"employeeId":"34950","name":"ERMIYAS YESHAMBEL","licenseNo":"MM-9033","licenseIssue":"2024-05-29","licenseExpiry":"2029-05-28","dates":{"Technician Authorization":"2026-11-05","Competence Assessment":"2026-11-04","Eye Examination":"N/A","Inspector Proficiency":"N/A","Certifying Staff Authorization":"N/A"}},{"employeeId":"34951","name":"SELAM ANTENANIE","licenseNo":"MM-9016","licenseIssue":"2024-05-23","licenseExpiry":"2029-05-22","dates":{"Technician Authorization":"2026-05-07","Competence Assessment":"2026-05-07","Eye Examination":"N/A","Inspector Proficiency":"N/A","Certifying Staff Authorization":"N/A"}},{"employeeId":"34956","name":"ABDI GELETA","licenseNo":"MM-9013","licenseIssue":"2024-05-23","licenseExpiry":"2029-05-22","dates":{"Technician Authorization":"2026-11-05","Competence Assessment":"2026-11-04","Eye Examination":"N/A","Inspector Proficiency":"N/A","Certifying Staff Authorization":"N/A"}},{"employeeId":"34958","name":"ZINABU LAEBO","licenseNo":"MM-9010","licenseIssue":"2024-05-23","licenseExpiry":"2029-05-22","dates":{"Technician Authorization":"2026-05-07","Competence Assessment":"2026-05-07","Eye Examination":"N/A","Inspector Proficiency":"N/A","Certifying Staff Authorization":"N/A"}},{"employeeId":"37716","name":"HENOK BELAY","licenseNo":"MM-9896","licenseIssue":"2026-11-05","licenseExpiry":"2031-11-04","dates":{"Technician Authorization":"2026-11-16","Competence Assessment":"2026-11-16","Eye Examination":"N/A","Inspector Proficiency":"N/A","Certifying Staff Authorization":"N/A"}},{"employeeId":"37717","name":"ANATOLE HIRPHA","licenseNo":"MM-9923","licenseIssue":"2026-11-09","licenseExpiry":"2031-11-08","dates":{"Technician Authorization":"2026-11-16","Competence Assessment":"2026-11-16","Eye Examination":"N/A","Inspector Proficiency":"N/A","Certifying Staff Authorization":"N/A"}},{"employeeId":"38162","name":"NATNAEL NIGUS","licenseNo":"MM-9899","licenseIssue":"2026-11-05","licenseExpiry":"2031-11-04","dates":{"Technician Authorization":"2026-11-13","Competence Assessment":"2026-11-13","Eye Examination":"N/A","Inspector Proficiency":"N/A","Certifying Staff Authorization":"N/A"}},{"employeeId":"38163","name":"MAMO TSEGAYE","licenseNo":"MM-9925","licenseIssue":"2026-11-09","licenseExpiry":"2031-11-08","dates":{"Technician Authorization":"2026-11-16","Competence Assessment":"2026-11-16","Eye Examination":"N/A","Inspector Proficiency":"N/A","Certifying Staff Authorization":"N/A"}},{"employeeId":"38164","name":"ESMAEL HAJI","licenseNo":"MM-9904","licenseIssue":"2026-11-05","licenseExpiry":"2031-11-04","dates":{"Technician Authorization":"2026-11-16","Competence Assessment":"2026-11-16","Eye Examination":"N/A","Inspector Proficiency":"N/A","Certifying Staff Authorization":"N/A"}},{"employeeId":"38165","name":"MINTESNOT DAWIT","licenseNo":"MM-9926","licenseIssue":"2026-11-09","licenseExpiry":"2031-11-08","dates":{"Technician Authorization":"2026-11-16","Competence Assessment":"2026-11-16","Eye Examination":"N/A","Inspector Proficiency":"N/A","Certifying Staff Authorization":"N/A"}},{"employeeId":"38166","name":"ABINET ANJA","licenseNo":"MM-9924","licenseIssue":"2026-11-09","licenseExpiry":"2031-11-08","dates":{"Technician Authorization":"2026-11-16","Competence Assessment":"2026-11-16","Eye Examination":"N/A","Inspector Proficiency":"N/A","Certifying Staff Authorization":"N/A"}},{"employeeId":"38167","name":"ELIYAS AMENE","licenseNo":"MM-9922","licenseIssue":"2026-11-09","licenseExpiry":"2031-11-08","dates":{"Technician Authorization":"2026-11-16","Competence Assessment":"2026-11-16","Eye Examination":"N/A","Inspector Proficiency":"N/A","Certifying Staff Authorization":"N/A"}},{"employeeId":"38734","name":"ADMASU ANDARGE","licenseNo":"MM-10063","licenseIssue":"","licenseExpiry":"2031-12-03","dates":{"Technician Authorization":"N/A","Competence Assessment":"N/A","Eye Examination":"N/A","Inspector Proficiency":"N/A","Certifying Staff Authorization":"N/A"}}],"emails":{}};
+let trainingData=JSON.parse(JSON.stringify(TRAINING_SEED));
+let trnTab='alerts',trnSearch='',trnStatusFilter='all',trnEdit=null;
+function trnCalc(rawDate,validDays){
+  const v=String(rawDate??'').trim();
+  if(!v)return {state:'empty',label:'—',days:null,expiry:''};
+  if(/^(N\/?A|-)$/i.test(v))return {state:'na',label:'N/A',days:null,expiry:''};
+  const d=date(v);
+  if(!d)return {state:'na',label:v,days:null,expiry:''};
+  if(!validDays||validDays<=0)return {state:'ok',label:fmtIsoDate(d),days:null,expiry:'One-time'};
+  const exp=new Date(d.getTime()+validDays*86400000);
+  const days=diff(exp);
+  if(days===null)return {state:'na',label:v,days:null,expiry:''};
+  const st=days<0?'bad':(days<=alertDays?'warn':'ok');
+  return {state:st,label:fmtIsoDate(d),days,expiry:fmtIsoDate(exp)};
+}
+function trnLicenseCalc(expRaw){
+  const v=String(expRaw??'').trim();
+  if(!v)return {state:'empty',label:'—',days:null,expiry:''};
+  if(/^(N\/?A|-)$/i.test(v))return {state:'na',label:'N/A',days:null,expiry:''};
+  const exp=date(v);
+  if(!exp)return {state:'na',label:v,days:null,expiry:''};
+  const days=diff(exp);
+  const st=days<0?'bad':(days<=alertDays?'warn':'ok');
+  return {state:st,label:fmtIsoDate(exp),days,expiry:fmtIsoDate(exp)};
+}
+function trnCollectEvents(){
+  const out=[];
+  for(const rec of trainingData.courses){
+    for(const [label,vdays] of TRAINING_COURSES){
+      if(!vdays)continue;
+      const c=trnCalc(rec.dates?.[label],vdays);
+      if(c.days===null)continue;
+      out.push({section:'Generic Courses',employeeId:rec.employeeId,name:rec.name,email:trainingData.emails?.[rec.employeeId]||'',item:label,taken:c.label,expiry:c.expiry,days:c.days,state:c.state});
+    }
+  }
+  for(const rec of trainingData.auth){
+    if(rec.licenseExpiry){
+      const lc=trnLicenseCalc(rec.licenseExpiry);
+      if(lc.days!==null)out.push({section:'Tech & CS Auth',employeeId:rec.employeeId,name:rec.name,email:trainingData.emails?.[rec.employeeId]||'',item:'CAA License ('+(rec.licenseNo||'No.')+')',taken:rec.licenseIssue||'—',expiry:lc.expiry,days:lc.days,state:lc.state});
+    }
+    for(const [label,vdays] of TRAINING_AUTH_COLS){
+      const c=trnCalc(rec.dates?.[label],vdays);
+      if(c.days===null)continue;
+      out.push({section:'Tech & CS Auth',employeeId:rec.employeeId,name:rec.name,email:trainingData.emails?.[rec.employeeId]||'',item:label,taken:c.label,expiry:c.expiry,days:c.days,state:c.state});
+    }
+  }
+  return out.sort((a,b)=>a.days-b.days);
+}
+async function saveTrainingData(msg='Saving training records...'){
+  await withLoading(msg,async()=>{
+    await setDoc(doc(firestore,'folderController_settings','training'),trainingData);
+  });
+}
+function trnMailto(to,subject,body){
+  const a=document.createElement('a');
+  a.href=`mailto:${encodeURIComponent(to||'')}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  document.body.appendChild(a);a.click();a.remove();
+}
+function openTrnModal(kind,idxVal){
+  if(me.role!=='admin')return showToast('Admin only',true);
+  trnEdit={kind,idx:idxVal};
+  const list=kind==='courses'?trainingData.courses:trainingData.auth;
+  const rec=idxVal>=0?list[idxVal]:{employeeId:'',name:'',licenseNo:'',licenseIssue:'',licenseExpiry:'',dates:{}};
+  $('trnModalTitle').textContent=(idxVal>=0?'Edit ':'Add ')+(kind==='courses'?'Generic Course Record':'Tech & CS Auth Record');
+  $('trnDeleteBtn').classList.toggle('hidden',idxVal<0);
+  const emailVal=trainingData.emails?.[rec.employeeId]||'';
+  let html=`<div class="group"><label>Employee ID</label><input class="field" id="trnEid" value="${esc(rec.employeeId||'')}" placeholder="e.g. 19910"></div>`
+    +`<div class="group"><label>Full Name</label><input class="field" id="trnName" value="${esc(rec.name||'')}" placeholder="Full Name"></div>`
+    +`<div class="group"><label>Employee Email (for reminders)</label><input class="field" id="trnEmail" type="email" value="${esc(emailVal)}" placeholder="name@company.com"></div>`;
+  if(kind==='auth'){
+    html+=`<div class="group"><label>CAA License No.</label><input class="field" id="trnLicNo" value="${esc(rec.licenseNo||'')}"></div>`
+      +`<div class="group"><label>License Issue Date</label><input class="field" id="trnLicIssue" type="date" value="${esc(date(rec.licenseIssue)?fmtIsoDate(date(rec.licenseIssue)):'')}"></div>`
+      +`<div class="group"><label>License Expiry Date</label><input class="field" id="trnLicExp" type="date" value="${esc(date(rec.licenseExpiry)?fmtIsoDate(date(rec.licenseExpiry)):'')}"></div>`;
+  }
+  const cols=kind==='courses'?TRAINING_COURSES:TRAINING_AUTH_COLS;
+  html+=cols.map(([label,vdays])=>{
+    const raw=String(rec.dates?.[label]||'').trim();
+    const isNa=/^(N\/?A|-)$/i.test(raw);
+    const dv=!isNa&&date(raw)?fmtIsoDate(date(raw)):'';
+    return `<div class="group"><label>${esc(label)} ${vdays?`(${vdays}d)`:'(one-time)'}</label><div class="trnNaRow"><input class="field trnDateInp" data-label="${esc(label)}" type="date" value="${esc(dv)}" ${isNa?'disabled':''}><label style="white-space:nowrap;font-size:12px"><input type="checkbox" class="trnNaChk" data-label="${esc(label)}" ${isNa?'checked':''}> N/A</label></div></div>`;
+  }).join('');
+  $('trnModalBody').innerHTML=html;
+  document.querySelectorAll('.trnNaChk').forEach(chk=>chk.onchange=()=>{
+    const inp=[...document.querySelectorAll('.trnDateInp')].find(x=>x.dataset.label===chk.dataset.label);
+    if(inp){inp.disabled=chk.checked;if(chk.checked)inp.value='';}
+  });
+  $('trnModalBg').classList.add('show');
+}
+function closeTrnModal(){$('trnModalBg').classList.remove('show');trnEdit=null;}
+function renderTraining(){
+  const events=trnCollectEvents();
+  const overdue=events.filter(e=>e.days<0);
+  const dueSoon=events.filter(e=>e.days>=0&&e.days<=alertDays);
+  const valid=events.filter(e=>e.days>alertDays);
+  const q=trnSearch.trim().toLowerCase();
+  const isAdmin=me.role==='admin';
+  const tabsHtml=`<div class="trnTabs">
+    <button class="btn ${trnTab==='alerts'?'':'secondary'}" data-trntab="alerts">⚠ Due & Expired (${overdue.length+dueSoon.length})</button>
+    <button class="btn ${trnTab==='courses'?'':'secondary'}" data-trntab="courses">📘 Generic Courses (${trainingData.courses.length})</button>
+    <button class="btn ${trnTab==='auth'?'':'secondary'}" data-trntab="auth">🪪 Tech & CS Auth (${trainingData.auth.length})</button>
+    ${isAdmin?'<button class="btn secondary" id="trnResetSeed" style="margin-left:auto">↻ Reset from Excel</button>':''}
+  </div>`;
+  const kpiHtml=`<div class="metrics">
+    ${m('Overdue Trainings',overdue.length)}
+    ${m(`Due within ${alertDays}d`,dueSoon.length)}
+    ${m('Valid',valid.length)}
+    ${m('Employees (Courses)',trainingData.courses.length)}
+  </div>`;
+  let bodyHtml='';
+  if(trnTab==='alerts'){
+    let list=events.filter(e=>{
+      if(trnStatusFilter==='overdue'&&e.days>=0)return false;
+      if(trnStatusFilter==='due'&&(e.days<0||e.days>alertDays))return false;
+      if(trnStatusFilter==='all'&&e.days>alertDays)return false;
+      if(q&&![e.employeeId,e.name,e.item,e.section,e.expiry].join(' ').toLowerCase().includes(q))return false;
+      return true;
+    });
+    list=sortItems(list,'trnAlerts',{sec:e=>e.section,eid:e=>e.employeeId,name:e=>e.name,item:e=>e.item,taken:e=>e.taken,exp:e=>e.expiry,days:e=>e.days},['taken','exp']);
+    bodyHtml=`<div class="tools">
+      <input class="field" id="trnSearch" placeholder="Search employee, ID, or course..." value="${esc(trnSearch)}">
+      <select class="field" id="trnStatusSel">
+        <option value="all" ${trnStatusFilter==='all'?'selected':''}>All Overdue & Due Soon</option>
+        <option value="overdue" ${trnStatusFilter==='overdue'?'selected':''}>Overdue Only</option>
+        <option value="due" ${trnStatusFilter==='due'?'selected':''}>Due Soon Only</option>
+      </select>
+      <button class="btn" id="trnEmailAll">✉ Email All Overdue</button>
+      <button class="btn secondary" id="trnExportAlerts">Export CSV</button>
+    </div>
+    <div class="card"><div class="head">Training & Authorization Due / Expired · ${list.length} items</div>
+      <div class="scroll"><table><thead><tr>
+        <th>${thSort('trnAlerts','sec','Sheet')}</th>
+        <th>${thSort('trnAlerts','eid','ID #')}</th>
+        <th>${thSort('trnAlerts','name','Full Name')}</th>
+        <th>${thSort('trnAlerts','item','Training / Authorization')}</th>
+        <th>${thSort('trnAlerts','taken','Date Taken')}</th>
+        <th>${thSort('trnAlerts','exp','Expiry Date')}</th>
+        <th>${thSort('trnAlerts','days','Remaining')}</th>
+        <th>Email</th>
+      </tr></thead><tbody>${list.map(e=>`<tr>
+        <td>${esc(e.section)}</td>
+        <td>${esc(e.employeeId)}</td>
+        <td>${esc(e.name)}</td>
+        <td><b>${esc(e.item)}</b></td>
+        <td>${esc(e.taken)}</td>
+        <td>${esc(e.expiry)}</td>
+        <td><span class="trnBadge ${e.state}">${e.days<0?`${Math.abs(e.days)}d overdue`:`${e.days}d left`}</span></td>
+        <td><button class="btn secondary" data-trn-mail="${esc(e.employeeId)}" data-trn-item="${esc(e.item)}" data-trn-exp="${esc(e.expiry)}" data-trn-days="${e.days}" data-trn-name="${esc(e.name)}">✉ Remind</button></td>
+      </tr>`).join('')||'<tr><td colspan="8">No overdue or due-soon training items within threshold</td></tr>'}</tbody></table></div>
+    </div>`;
+  }else if(trnTab==='courses'){
+    let rows=trainingData.courses.map((rec,i)=>({rec,i}));
+    if(q)rows=rows.filter(o=>[o.rec.employeeId,o.rec.name,trainingData.emails?.[o.rec.employeeId]||''].join(' ').toLowerCase().includes(q));
+    bodyHtml=`<div class="tools">
+      <input class="field" id="trnSearch" placeholder="Search employee or ID..." value="${esc(trnSearch)}">
+      ${isAdmin?'<button class="btn" id="trnAddBtn">+ Add Employee</button>':''}
+      <button class="btn secondary" id="trnExportCourses">Export CSV</button>
+    </div>
+    <div class="card"><div class="head">Generic Courses Control Sheet · ${rows.length} employees (730-day cycle; ESDS & ACE one-time)</div>
+      <div class="scroll"><table><thead><tr>
+        <th>ID #</th><th>Full Name</th>
+        ${TRAINING_COURSES.map(([lbl,vd])=>`<th>${esc(lbl)}${vd?`<br><small class="muted">${vd}d</small>`:'<br><small class="muted">1x</small>'}</th>`).join('')}
+        ${isAdmin?'<th>Action</th>':''}
+      </tr></thead><tbody>${rows.map(({rec,i})=>`<tr>
+        <td>${esc(rec.employeeId)}</td>
+        <td style="white-space:nowrap"><b>${esc(rec.name)}</b>${trainingData.emails?.[rec.employeeId]?`<span class="trnSub">${esc(trainingData.emails[rec.employeeId])}</span>`:''}</td>
+        ${TRAINING_COURSES.map(([lbl,vd])=>{const c=trnCalc(rec.dates?.[lbl],vd);return `<td>${c.state==='empty'?'—':`<span class="trnBadge ${c.state}">${esc(c.label)}</span>${c.days!==null?`<span class="trnSub">${c.days<0?Math.abs(c.days)+'d ago':c.days+'d'}</span>`:''}`}</td>`}).join('')}
+        ${isAdmin?`<td><button class="btn secondary" data-trn-edit="courses:${i}">Edit</button></td>`:''}
+      </tr>`).join('')||'<tr><td colspan="20">No employees found</td></tr>'}</tbody></table></div>
+    </div>`;
+  }else{
+    let rows=trainingData.auth.map((rec,i)=>({rec,i}));
+    if(q)rows=rows.filter(o=>[o.rec.employeeId,o.rec.name,o.rec.licenseNo,trainingData.emails?.[o.rec.employeeId]||''].join(' ').toLowerCase().includes(q));
+    bodyHtml=`<div class="tools">
+      <input class="field" id="trnSearch" placeholder="Search employee, ID, or license..." value="${esc(trnSearch)}">
+      ${isAdmin?'<button class="btn" id="trnAddBtn">+ Add Employee</button>':''}
+      <button class="btn secondary" id="trnExportAuth">Export CSV</button>
+    </div>
+    <div class="card"><div class="head">Tech & CS Authorization & Competency · ${rows.length} technicians</div>
+      <div class="scroll"><table><thead><tr>
+        <th>ID #</th><th>Full Name</th><th>CAA License No.</th><th>License Expiry</th>
+        ${TRAINING_AUTH_COLS.map(([lbl,vd])=>`<th>${esc(lbl)}<br><small class="muted">${vd}d</small></th>`).join('')}
+        ${isAdmin?'<th>Action</th>':''}
+      </tr></thead><tbody>${rows.map(({rec,i})=>{
+        const lc=trnLicenseCalc(rec.licenseExpiry);
+        return `<tr>
+          <td>${esc(rec.employeeId)}</td>
+          <td style="white-space:nowrap"><b>${esc(rec.name)}</b>${trainingData.emails?.[rec.employeeId]?`<span class="trnSub">${esc(trainingData.emails[rec.employeeId])}</span>`:''}</td>
+          <td>${esc(rec.licenseNo||'—')}</td>
+          <td>${lc.state==='empty'?'—':`<span class="trnBadge ${lc.state}">${esc(lc.label)}</span>${lc.days!==null?`<span class="trnSub">${lc.days<0?Math.abs(lc.days)+'d ago':lc.days+'d'}</span>`:''}`}</td>
+          ${TRAINING_AUTH_COLS.map(([lbl,vd])=>{const c=trnCalc(rec.dates?.[lbl],vd);return `<td>${c.state==='empty'?'—':`<span class="trnBadge ${c.state}">${esc(c.label)}</span>${c.days!==null?`<span class="trnSub">${c.days<0?Math.abs(c.days)+'d ago':c.days+'d'}</span>`:''}`}</td>`}).join('')}
+          ${isAdmin?`<td><button class="btn secondary" data-trn-edit="auth:${i}">Edit</button></td>`:''}
+        </tr>`;
+      }).join('')||'<tr><td colspan="12">No technicians found</td></tr>'}</tbody></table></div>
+    </div>`;
+  }
+  $('view').innerHTML=kpiHtml+tabsHtml+bodyHtml;
+  document.querySelectorAll('[data-trntab]').forEach(b=>b.onclick=()=>{trnTab=b.dataset.trntab;renderTraining()});
+  if($('trnSearch'))$('trnSearch').oninput=e=>{const p=e.target.selectionStart;trnSearch=e.target.value;renderTraining();const el=$('trnSearch');if(el){el.focus();el.setSelectionRange(p,p)}};
+  if($('trnStatusSel'))$('trnStatusSel').onchange=e=>{trnStatusFilter=e.target.value;renderTraining()};
+  if($('trnResetSeed'))$('trnResetSeed').onclick=async()=>{if(!await askConfirm('Reset Training Control data back to the imported Excel sheet? Current edits will be replaced.'))return;trainingData=JSON.parse(JSON.stringify(TRAINING_SEED));await saveTrainingData('Resetting training data...').catch(e=>showToast(e.message,true));renderTraining();showToast('Training data reset from Excel')};
+  if($('trnAddBtn'))$('trnAddBtn').onclick=()=>openTrnModal(trnTab,-1);
+  document.querySelectorAll('[data-trn-edit]').forEach(b=>b.onclick=()=>{const [k,i]=b.dataset.trnEdit.split(':');openTrnModal(k,+i)});
+  document.querySelectorAll('[data-trn-mail]').forEach(b=>b.onclick=()=>{
+    const eid=b.dataset.trnMail,to=trainingData.emails?.[eid]||'',name=b.dataset.trnName,item=b.dataset.trnItem,exp=b.dataset.trnExp,days=+b.dataset.trnDays;
+    const statusTxt=days<0?`EXPIRED (${Math.abs(days)} days overdue)`:`due in ${days} days`;
+    trnMailto(to,`Training Reminder: ${item} (${name} - ${eid})`,`Hello ${name},\n\nThis is a reminder that your training/authorization "${item}" is ${statusTxt} (Expiry date: ${exp}).\n\nPlease arrange renewal as soon as possible.\n\nThank you.`);
+  });
+  if($('trnEmailAll'))$('trnEmailAll').onclick=()=>{
+    if(!overdue.length)return showToast('No overdue trainings right now');
+    const toSet=[...new Set(overdue.map(e=>trainingData.emails?.[e.employeeId]).filter(Boolean))];
+    const lines=overdue.slice(0,30).map(e=>`- ${e.name} (${e.employeeId}): ${e.item} — expired ${e.expiry} (${Math.abs(e.days)}d overdue)`);
+    if(overdue.length>30)lines.push(`... and ${overdue.length-30} more (export CSV for full list).`);
+    trnMailto(toSet.join(','),`Overdue Training Summary (${overdue.length} items)`,`Hello Team,\n\nThe following trainings/authorizations are currently overdue:\n\n${lines.join('\n')}\n\nPlease coordinate renewal immediately.\n\nThank you.`);
+  };
+  if($('trnExportAlerts'))$('trnExportAlerts').onclick=()=>downloadCsv('training-due-alerts.csv',['Sheet','ID #','Full Name','Email','Item','Date Taken','Expiry Date','Days Remaining'],events.filter(e=>e.days<=alertDays).map(e=>[e.section,e.employeeId,e.name,e.email,e.item,e.taken,e.expiry,e.days]));
+  if($('trnExportCourses'))$('trnExportCourses').onclick=()=>downloadCsv('generic-courses-control.csv',['ID #','Full Name','Email',...TRAINING_COURSES.map(c=>c[0])],trainingData.courses.map(r=>[r.employeeId,r.name,trainingData.emails?.[r.employeeId]||'',...TRAINING_COURSES.map(([lbl])=>r.dates?.[lbl]||'')]));
+  if($('trnExportAuth'))$('trnExportAuth').onclick=()=>downloadCsv('tech-cs-auth-control.csv',['ID #','Full Name','Email','License No.','License Issue','License Expiry',...TRAINING_AUTH_COLS.map(c=>c[0])],trainingData.auth.map(r=>[r.employeeId,r.name,trainingData.emails?.[r.employeeId]||'',r.licenseNo||'',r.licenseIssue||'',r.licenseExpiry||'',...TRAINING_AUTH_COLS.map(([lbl])=>r.dates?.[lbl]||'')]));
+  bindTableSorts(()=>renderTraining());
+}
+function render() {if(me&&me.forceChange)view='password';if(view==='FILL SHEET'&&!showFillAll)view='dashboard';
+                if(me&&me.role!=='admin'&&view!=='password'&&view!=='training'&&!(roleVisibility[me.role]||[]).includes(view))view='mine';
+                if (!db[view] && !['dashboard', 'alerts', 'training', 'settings', 'users', 'password', 'mine', 'approvals', 'supervisor', 'sameata'].includes(view))
                     view = 'dashboard';
                 $('title').textContent = viewTitle(view);
                 document.querySelectorAll('.nav').forEach(b => b.classList.toggle('active', b.dataset.view === view));
@@ -1736,6 +1995,7 @@ function pendingCount(){return approvalItems.filter(x=>x.state==='pending').leng
                     return
                 }
                 if(view==='alerts'){renderDue();return}
+                if(view==='training'){renderTraining();return}
                 if(view==='dashboard'){$('view').innerHTML=`<div class="metrics">${dashboardSheets.filter(n=>db[n]).map(n=>m(sheetLabel(n)+' rows',db[n].rows.length)).join('')}</div><div class="grid">${dashboardSheets.filter(n=>db[n]).map(n=>`<div class="card"><div class="head">${esc(sheetLabel(n))} · Status 1 and Status 2 <small class="muted" style="font-weight:400">(click bar to filter)</small></div><div class="body">${statusBars(n)}</div></div>`).join('')}</div>`;document.querySelectorAll('.bar[data-dash-sheet]').forEach(el=>el.onclick=()=>{const n=el.dataset.dashSheet,col=el.dataset.dashCol,val=el.dataset.dashVal;if(me.role!=='admin'&&!(roleVisibility[me.role]||[]).includes(n))return showToast('You do not have access to view '+sheetLabel(n),true);const j=idx(db[n],col);view=n;page=0;search='';filters={};matchKeyFilter='';sortCol=-1;exactStatusFilter=j>=0?{col:j,label:val}:null;render()});return}
                 if(view==='approvals'){renderApprovals();return}
                 if(view==='supervisor'){renderSupervisor();return}
@@ -2024,8 +2284,45 @@ function pendingCount(){return approvalItems.filter(x=>x.state==='pending').leng
             document.addEventListener('keydown', e => {
                 if (e.key !== 'Escape') return;
                 if ($('confirmModal')?.classList.contains('show')) $('confirmNo')?.click();
+                else if ($('trnModalBg')?.classList.contains('show')) closeTrnModal();
                 else if ($('modalbg')?.classList.contains('show')) close();
             });
+            $('trnCancelBtn').onclick=closeTrnModal;
+            $('trnModalBg').onclick=e=>{if(e.target===$('trnModalBg'))closeTrnModal()};
+            $('trnDeleteBtn').onclick=async()=>{
+              if(!trnEdit||trnEdit.idx<0)return;
+              if(!await askConfirm('Delete this training record?'))return;
+              const list=trnEdit.kind==='courses'?trainingData.courses:trainingData.auth;
+              list.splice(trnEdit.idx,1);
+              closeTrnModal();
+              await saveTrainingData('Deleting training record...').catch(e=>showToast(e.message,true));
+              renderTraining();
+            };
+            $('trnSaveBtn').onclick=async()=>{
+              if(!trnEdit)return;
+              const eid=$('trnEid').value.trim(),name=$('trnName').value.trim(),email=$('trnEmail').value.trim();
+              if(!eid||!name)return showToast('Employee ID and Full Name are required',true);
+              const dates={};
+              document.querySelectorAll('.trnNaChk').forEach(chk=>{
+                const lbl=chk.dataset.label;
+                if(chk.checked)dates[lbl]='N/A';
+                else{const inp=[...document.querySelectorAll('.trnDateInp')].find(x=>x.dataset.label===lbl);if(inp?.value)dates[lbl]=inp.value;}
+              });
+              const rec={employeeId:eid,name,dates};
+              if(trnEdit.kind==='auth'){
+                rec.licenseNo=$('trnLicNo').value.trim();
+                rec.licenseIssue=$('trnLicIssue').value.trim();
+                rec.licenseExpiry=$('trnLicExp').value.trim();
+              }
+              const list=trnEdit.kind==='courses'?trainingData.courses:trainingData.auth;
+              if(trnEdit.idx>=0)list[trnEdit.idx]=rec;else list.push(rec);
+              if(!trainingData.emails)trainingData.emails={};
+              if(email)trainingData.emails[eid]=email;else delete trainingData.emails[eid];
+              closeTrnModal();
+              await saveTrainingData('Saving training record...').catch(e=>showToast(e.message,true));
+              renderTraining();
+              showToast('Training record saved');
+            };
         </script>
     </body>
 </html>
